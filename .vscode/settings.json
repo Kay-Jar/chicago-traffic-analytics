@@ -1,0 +1,7 @@
+// pylance is yelling at me and apparantly this is the solution. It could be just my VS code being annoying... who knows...
+{
+    "python.analysis.extraPaths": [
+        "./data-scripts",
+        "./backend"
+    ]
+}
