@@ -1,0 +1,5 @@
+
+# Python environments and cache
+.venv/
+__pycache__/
+*.pyc
