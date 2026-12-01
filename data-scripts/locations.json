@@ -1,7 +1,102 @@
 [
   {
-    "name": "Downtown test location",
-    "latitude": 41.8781,
-    "longitude": -87.6298
+    "name": "N Michigan Ave & E Chicago Ave",
+    "latitude": 41.8967267,
+    "longitude": -87.6241486
+  },
+  {
+    "name": "N Wacker Dr & W Madison St",
+    "latitude": 41.881901,
+    "longitude": -87.6368349
+  },
+  {
+    "name": "S Columbus Dr & E Roosevelt Rd",
+    "latitude": 41.8674715,
+    "longitude": -87.6202921
+  },
+  {
+    "name": "N Ashland Ave & W Division St",
+    "latitude": 41.903394,
+    "longitude": -87.667437
+  },
+  {
+    "name": "N Western Ave & W Division St",
+    "latitude": 41.90305,
+    "longitude": -87.68696
+  },
+  {
+    "name": "N Damen Ave & W Fullerton Ave",
+    "latitude": 41.9250293,
+    "longitude": -87.677883
+  },
+  {
+    "name": "N Western Ave & W Belmont Ave",
+    "latitude": 41.9394701,
+    "longitude": -87.6880113
+  },
+  {
+    "name": "N Broadway & W Foster Ave",
+    "latitude": 41.9763236,
+    "longitude": -87.6598273
+  },
+  {
+    "name": "N Western Ave & W Devon Ave",
+    "latitude": 41.99773,
+    "longitude": -87.689814
+  },
+  {
+    "name": "N Cicero Ave & W Irving Park Rd",
+    "latitude": 41.953438,
+    "longitude": -87.747231
+  },
+  {
+    "name": "N Central Ave & W Belmont Ave",
+    "latitude": 41.938576,
+    "longitude": -87.766513
+  },
+  {
+    "name": "N Austin Blvd & W North Ave",
+    "latitude": 41.909322,
+    "longitude": -87.775501
+  },
+  {
+    "name": "N Pulaski Rd & W Madison St",
+    "latitude": 41.880692,
+    "longitude": -87.725634
+  },
+  {
+    "name": "S Cicero Ave & W Cermak Rd",
+    "latitude": 41.851224,
+    "longitude": -87.744272
+  },
+  {
+    "name": "S Kedzie Ave & W 26th St",
+    "latitude": 41.844549,
+    "longitude": -87.705032
+  },
+  {
+    "name": "S Ashland Ave & W 35th St",
+    "latitude": 41.8305195,
+    "longitude": -87.665515
+  },
+  {
+    "name": "S Western Ave & W 55th St",
+    "latitude": 41.793853,
+    "longitude": -87.683989
+  },
+  {
+    "name": "S Halsted St & W 63rd St",
+    "latitude": 41.77978,
+    "longitude": -87.644703
+  },
+  {
+    "name": "S Stony Island Ave & E 87th St",
+    "latitude": 41.736921,
+    "longitude": -87.585204
+  },
+  {
+    "name": "S Halsted St & W 103rd St",
+    "latitude": 41.706917,
+    "longitude": -87.642772
   }
 ]
