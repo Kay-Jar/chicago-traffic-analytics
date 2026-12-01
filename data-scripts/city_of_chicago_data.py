@@ -1,16 +1,14 @@
 import os
 import requests
 import json
-from dotenv import load_dotenv
 from datetime import datetime, timedelta
 
-load_dotenv()
 
 API_URL = (
     "https://data.cityofchicago.org/api/v3/views/gc7y-n4xa/query.json"
 )
 
-APP_TOKEN = os.getenv("CITY_APP_TOKEN")
+APP_TOKEN = os.environ["CITY_APP_TOKEN"] # updating to use the GCP stored token for security + ease of access
 
 if not APP_TOKEN:
     raise ValueError(

@@ -1,0 +1,4 @@
+# Best to standardize to these ranges because idk what gcp actually can handle
+functions-framework>=3, <4
+pymongo>=4.10, <5
+requests>=2.32, <3

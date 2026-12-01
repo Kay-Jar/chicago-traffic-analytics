@@ -1,0 +1,10 @@
+
+# Python environments and cache
+.venv/
+__pycache__/
+*.pyc
+
+# to prevent committing secrets to main
+.env
+.env.*
+!.env.example
