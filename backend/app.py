@@ -11,6 +11,7 @@ from flask import Flask, Response, request
 from pymongo.errors import PyMongoError
 from database_connection import current_traffic_observations
 from queries import findRecentTraffic
+from query4_volume_changes import trafficVolumeChanges # query 4 for volume changes
 
 # reusing my collector from data-scripts/
 scriptsDirectory = Path(__file__).resolve().parents[1]/"data-scripts"
@@ -106,6 +107,29 @@ def trafficByAddress():
     except Exception as error:
         app.logger.error("Traffic lookup failure: %s",type(error).__name__)
         return jsonResponse({"ERROR": "Traffic lookup failed!"}, 500)
+
+
+
+# QEURY 4 call
+@app.get("/api/traffic/volume-changes")
+def volumeChanges():
+    try:
+        parameters = {name: request.args.get(name) for name in ("start1","end1","start2","end2")} 
+
+        if not all(parameters.values()): # check if proper passed args
+            return jsonResponse({"ERROR": "You NEED to provide start1, end1, start2, and end2!"}, 400)
+
+        result = trafficVolumeChanges(**parameters, limit=int(request.args.get("limit","10"))) # call query
+        return jsonResponse(result)
+
+    except ValueError as error:
+        return jsonResponse({"ERROR": str(error)}, 400)
+
+    except PyMongoError as error: # mongodb errors
+        app.logger.error("Volume comparison failed: %s", type(error).__name__)
+        return jsonResponse({"ERROR": "Database query failed!"}, 503) # 503 error here in case you are ctrl+fing when setting up GCP    
+
+
 
 
 
