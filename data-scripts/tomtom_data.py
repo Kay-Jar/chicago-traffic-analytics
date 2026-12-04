@@ -7,7 +7,7 @@ def getTomTom(session, location, queryTime, runID):
         params={ # readability for the params needed
             "key": os.environ["TOMTOM_API_KEY"], # gcp key name to call
             "point": f"{location['latitude']},{location['longitude']}",
-            "unit": "MPH", # we are imperial
+            "unit": "mph", # we are imperial
             "openLr": "true", # to get the direction of road segments using BEARINGS believe it or not
         }, 
         timeout=30)
