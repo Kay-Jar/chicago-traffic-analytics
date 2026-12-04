@@ -12,6 +12,7 @@ from pymongo.errors import PyMongoError
 from database_connection import current_traffic_observations
 from queries import findRecentTraffic
 from query4_volume_changes import trafficVolumeChanges # query 4 for volume changes
+from query5_directional_comparison import directionalTrafficComparison
 from query6_weather_conditions import trafficWeatherConditions # query 6 for weather conditions
 
 # reusing my collector from data-scripts/
@@ -129,6 +130,26 @@ def volumeChanges():
     except PyMongoError as error: # mongodb errors
         app.logger.error("Volume comparison failed: %s", type(error).__name__)
         return jsonResponse({"ERROR": "Database query failed!"}, 503) # 503 error here in case you are ctrl+fing when setting up GCP    
+
+
+# QUERY 5 call
+@app.get("/api/traffic/directional-comparison")
+def directionalComparison():
+    try:
+        parameters = {name: request.args.get(name) for name in ("roadName","startDate","endDate")}
+
+        if not all(parameters.values()):
+            return jsonResponse({"ERROR": "You NEED to provide roadName, startDate, and endDate!"}, 400)
+
+        result = directionalTrafficComparison(**parameters)
+        return jsonResponse(result)
+
+    except ValueError as error:
+        return jsonResponse({"ERROR": str(error)}, 400)
+
+    except PyMongoError as error:
+        app.logger.error("Directional comparison failed: %s", type(error).__name__)
+        return jsonResponse({"ERROR": "Database query failed!"}, 503)
 
 
 # QUERY 6 call
