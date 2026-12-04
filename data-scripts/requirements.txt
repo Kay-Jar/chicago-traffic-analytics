@@ -2,3 +2,4 @@
 functions-framework>=3, <4
 pymongo>=4.10, <5
 requests>=2.32, <3
+openlr # for segment matching
