@@ -8,6 +8,7 @@ def getTomTom(session, location, queryTime, runID):
             "key": os.environ["TOMTOM_API_KEY"], # gcp key name to call
             "point": f"{location['latitude']},{location['longitude']}",
             "unit": "MPH", # we are imperial
+            "openLr": "true", # to get the direction of road segments using BEARINGS believe it or not
         }, 
         timeout=30)
     response.raise_for_status()
@@ -39,6 +40,7 @@ def getTomTom(session, location, queryTime, runID):
         },
         "segmentID": None,
         "matchStatus": "pending",
+        "openlr": flow.get("openlr"),
         "requestedLocationName": location["name"],
         "confidence": flow.get("confidence"),
         "frc": flow.get("frc"),
