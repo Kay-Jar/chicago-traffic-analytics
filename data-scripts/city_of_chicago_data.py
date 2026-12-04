@@ -23,7 +23,7 @@ headers = {
 # Collect data from the first day of each month
 data = []
 
-for year in range(2024, 2026):
+for year in range(2020, 2026):
     for month in range(1, 13):
 
         start = datetime(year, month, 1)
@@ -108,15 +108,19 @@ for row in data:
     }
 
     document = {
-        "timestamp": row["timestamp"],
+        "timestamp": row.get("timestamp"),
         "coordinates": coordinates,
-        "roadname": row["roadname"],
-        "vehicleCount": int(row["vehiclecount"]),
-        "id": row[":id"],
-        "segmentID": row["segmentid"],
-        "direction": row["direction"],
-        "fromSegment": row["fromsegment"],
-        "toSegment": row["tosegment"],
+        "roadname": row.get("roadname"),
+        "vehicleCount": (
+            int(row["vehiclecount"])
+            if row.get("vehiclecount") not in (None, "")
+            else None
+        ),
+        "id": row.get(":id"),
+        "segmentID": row.get("segmentid"),
+        "direction": row.get("direction"),
+        "fromSegment": row.get("fromsegment"),
+        "toSegment": row.get("tosegment"),
         "startCoordinates": start_coordinates,
         "endCoordinates": end_coordinates
     }
