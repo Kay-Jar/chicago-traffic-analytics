@@ -3,3 +3,4 @@ python-dotenv>=1,<2
 pymongo>=4.10,<5
 requests>=2.32,<3
 gunicorn>=23,<24 # needed for gcp cloud run deployment
+openlr
