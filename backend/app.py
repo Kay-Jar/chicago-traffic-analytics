@@ -12,6 +12,7 @@ from pymongo.errors import PyMongoError
 from database_connection import current_traffic_observations
 from queries import findRecentTraffic
 from query4_volume_changes import trafficVolumeChanges # query 4 for volume changes
+from query6_weather_conditions import trafficWeatherConditions # query 6 for weather conditions
 
 # reusing my collector from data-scripts/
 scriptsDirectory = Path(__file__).resolve().parents[1]/"data-scripts"
@@ -130,6 +131,24 @@ def volumeChanges():
         return jsonResponse({"ERROR": "Database query failed!"}, 503) # 503 error here in case you are ctrl+fing when setting up GCP    
 
 
+# QUERY 6 call
+@app.get("/api/traffic/weather-conditions")
+def weatherConditions():
+    try:
+        lat = request.args.get("latitude")
+        long = request.args.get("longitude")
+        if lat is None or long is None: # default check
+            return jsonResponse({"ERROR": "PROVIDE the latitude and longitude!"},400)
+
+        result = trafficWeatherConditions(latitude=float(lat), longitude=float(long), radiusMeters=float(request.args.get("radiusMeters", "5000")), limit=int(request.args.get("limit", "10")))
+        return jsonResponse(result)
+
+    except ValueError as error: # something went wrong. Just throw the error out for the logs not my problem until later if the math is all messed up
+        return jsonResponse({"ERROR": str(error)},400)
+
+    except PyMongoError as error:
+        app.logger.error("The weather conditions query failed: %s",type(error).__name__)
+        return jsonResponse({"ERROR": "Database query failed."},503) # 503 for a failed query
 
 
 
