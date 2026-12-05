@@ -17,6 +17,7 @@ from query4_volume_changes import trafficVolumeChanges # query 4 for volume chan
 from query5_directional_comparison import directionalTrafficComparison
 from query6_weather_conditions import trafficWeatherConditions # query 6 for weather conditions
 from query2_historical_trends import historicalTrafficTrends # query 2
+from query_top_ten import BusyRoadSegments
 
 # reusing my collector from data-scripts/
 scriptsDirectory = Path(__file__).resolve().parents[1]/"data-scripts"
