@@ -1,0 +1,486 @@
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { getRouteApi } from '@tanstack/react-router'
+import { type ColumnDef } from '@tanstack/react-table'
+import { CloudOff } from 'lucide-react'
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  LabelList,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts'
+import { toNumber } from '@/lib/api/ejson'
+import { weatherQuery } from '@/lib/api/endpoints'
+import {
+  type WeatherConditionSegment,
+  type WeatherConditionsResponse,
+  type WeatherObservation,
+} from '@/lib/api/types'
+import { DEFAULTS } from '@/lib/defaults'
+import {
+  MISSING,
+  formatDate,
+  formatDateTime,
+  formatHumidity,
+  formatInteger,
+  formatMeters,
+  formatMph,
+  formatPercent,
+  formatPrecipitation,
+  formatTemperature,
+  formatVisibility,
+  formatVolume,
+  formatWind,
+  minutesAgo,
+} from '@/lib/format'
+import { Button } from '@/components/ui/button'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover'
+import {
+  AssociationCell,
+  Disclaimer,
+  SectionCard,
+  SegmentActions,
+  SegmentLabel,
+  StatTile,
+  TimeVal,
+  Val,
+} from '@/components/traffic/cells'
+import { ChartFrame, ChartTooltipBox } from '@/components/traffic/chart-parts'
+import { TrafficTable } from '@/components/traffic/data-table'
+import {
+  Field,
+  PresetLocationSelect,
+  QueryForm,
+} from '@/components/traffic/form-fields'
+import { PageShell } from '@/components/traffic/page-shell'
+import { QueryStatus } from '@/components/traffic/query-status'
+import {
+  type FieldErrors,
+  hasErrors,
+  parseNumber,
+  validateChicagoPoint,
+  axisProps,
+  gridProps,
+  sortableNumber,
+} from '@/components/traffic/utils'
+
+const route = getRouteApi('/_app/weather')
+
+type FormKey = 'latitude' | 'longitude' | 'radiusMeters' | 'limit'
+
+export function WeatherConditions() {
+  const search = route.useSearch()
+  const navigate = route.useNavigate()
+  const d = DEFAULTS.weather
+
+  const [form, setForm] = useState({
+    latitude: String(search.latitude ?? d.latitude),
+    longitude: String(search.longitude ?? d.longitude),
+    radiusMeters: String(search.radiusMeters ?? d.radiusMeters),
+    limit: String(search.limit ?? d.limit),
+  })
+  const [errors, setErrors] = useState<FieldErrors<FormKey>>({})
+
+  const params =
+    search.latitude !== undefined &&
+    search.longitude !== undefined &&
+    search.radiusMeters !== undefined &&
+    search.limit !== undefined
+      ? {
+          latitude: search.latitude,
+          longitude: search.longitude,
+          radiusMeters: search.radiusMeters,
+          limit: search.limit,
+        }
+      : null
+
+  const query = useQuery({
+    ...weatherQuery(params ?? d),
+    enabled: params !== null,
+  })
+
+  const submit = () => {
+    const next: FieldErrors<FormKey> = {
+      ...validateChicagoPoint(form.latitude, form.longitude, false),
+    }
+    const radius = parseNumber(form.radiusMeters)
+    if (radius === null || radius < 1 || radius > 50000)
+      next.radiusMeters = 'Radius must be between 1 and 50,000 meters.'
+    const limit = Number(form.limit)
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+      next.limit = 'Enter a whole number from 1 to 100.'
+    setErrors(next)
+    if (hasErrors(next)) return
+    navigate({
+      search: {
+        latitude: Number(form.latitude),
+        longitude: Number(form.longitude),
+        radiusMeters: radius!,
+        limit,
+      },
+    })
+  }
+
+  return (
+    <PageShell
+      eyebrow='Q6 · Live + weather'
+      title='Weather and traffic slowdowns'
+      description='Segments ranked by current slowdown — the reduction of live speed relative to free-flow speed — with the nearest recent weather observation.'
+    >
+      <QueryForm onSubmit={submit} busy={query.isFetching}>
+        <PresetLocationSelect
+          onSelect={(lat, lon) =>
+            setForm((f) => ({
+              ...f,
+              latitude: String(lat),
+              longitude: String(lon),
+            }))
+          }
+        />
+        <Field
+          id='wx-lat'
+          label='Latitude'
+          inputMode='decimal'
+          value={form.latitude}
+          error={errors.latitude}
+          onChange={(e) => setForm({ ...form, latitude: e.target.value })}
+        />
+        <Field
+          id='wx-lon'
+          label='Longitude'
+          inputMode='decimal'
+          value={form.longitude}
+          error={errors.longitude}
+          onChange={(e) => setForm({ ...form, longitude: e.target.value })}
+        />
+        <Field
+          id='wx-radius'
+          label='Radius (meters)'
+          inputMode='numeric'
+          value={form.radiusMeters}
+          error={errors.radiusMeters}
+          hint='1 to 50,000.'
+          onChange={(e) => setForm({ ...form, radiusMeters: e.target.value })}
+        />
+        <Field
+          id='wx-limit'
+          label='Max results'
+          inputMode='numeric'
+          value={form.limit}
+          error={errors.limit}
+          hint='1 to 100.'
+          onChange={(e) => setForm({ ...form, limit: e.target.value })}
+        />
+      </QueryForm>
+
+      <QueryStatus
+        query={query}
+        idle={params === null}
+        isEmpty={(data) => data.results.length === 0}
+        emptyMessage='No segment has a recent live speed observation in this radius (observations older than 90 minutes are ignored). Try a larger radius, or check again later.'
+      >
+        {(data) => <WeatherResults data={data} />}
+      </QueryStatus>
+    </PageShell>
+  )
+}
+
+function WeatherResults({ data }: { data: WeatherConditionsResponse }) {
+  return (
+    <>
+      <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-4'>
+        <StatTile
+          label='Comparable segments'
+          value={formatInteger(data.totalComparableSegments)}
+          hint={`Showing top ${data.results.length}`}
+        />
+        <StatTile
+          label='Historical segments in radius'
+          value={formatInteger(data.nearbyHistoricalSegments)}
+          hint={`${formatMeters(data.radiusMeters)} radius`}
+        />
+        <StatTile
+          label='Live observations used'
+          value={formatInteger(data.trafficObservationsConsidered)}
+          hint={`${formatInteger(data.unresolvedTrafficObservations)} unmatched`}
+        />
+        <StatTile
+          label='As of'
+          value={formatDateTime(data.asOf)}
+          hint={`Traffic ≤ ${data.trafficMaxAgeMinutes} min old; weather ≤ ${data.weatherMaxAgeMinutes} min, within ${formatMeters(data.weatherRadiusMeters)}`}
+        />
+      </div>
+
+      <Disclaimer>
+        Slowdown = (1 − current speed ÷ free-flow speed) × 100; negative values
+        mean traffic is faster than free-flow. Road associations are approximate
+        and several historical segments may share one TomTom observation.
+        Historical vehicles/day values are reported averages, not current
+        counts.
+      </Disclaimer>
+
+      <SectionCard
+        title='Slowdown by segment'
+        description='Speed reduction relative to free-flow speed, worst first.'
+      >
+        <SlowdownChart rows={data.results} />
+      </SectionCard>
+
+      <SectionCard title='Segments'>
+        <TrafficTable
+          data={data.results}
+          columns={columns}
+          caption='Traffic slowdowns with weather'
+          getRowId={(r) => String(r.segmentID)}
+        />
+      </SectionCard>
+    </>
+  )
+}
+
+function SlowdownChart({ rows }: { rows: WeatherConditionSegment[] }) {
+  const chartRows = rows
+    .map((r) => ({
+      ...r,
+      label:
+        `${r.roadname ?? 'Unknown'} ${r.direction ?? ''} (${r.segmentID})`.replace(
+          /\s+/g,
+          ' '
+        ),
+      value: toNumber(r.slowdownPercent),
+    }))
+    .filter((r) => r.value !== null)
+
+  return (
+    <ChartFrame
+      label='Bar chart of slowdown percent by segment'
+      height={Math.max(220, chartRows.length * 34)}
+    >
+      <ResponsiveContainer width='100%' height='100%'>
+        <BarChart
+          data={chartRows}
+          layout='vertical'
+          margin={{ top: 4, right: 56, bottom: 4, left: 8 }}
+          barCategoryGap={4}
+        >
+          <CartesianGrid horizontal={false} {...gridProps} />
+          <XAxis
+            type='number'
+            tickFormatter={(v: number) => `${v}%`}
+            {...axisProps}
+          />
+          <YAxis type='category' dataKey='label' width={210} {...axisProps} />
+          <ReferenceLine x={0} stroke='var(--viz-axis)' />
+          <Tooltip
+            cursor={{ fill: 'var(--muted)', opacity: 0.4 }}
+            content={({ active, payload }) => {
+              const row = payload?.[0]?.payload as
+                | (typeof chartRows)[number]
+                | undefined
+              if (!active || !row) return null
+              return (
+                <ChartTooltipBox
+                  title={`${row.roadname ?? 'Unknown road'} · segment ${row.segmentID}`}
+                  rows={[
+                    {
+                      label: 'slowdown',
+                      value: formatPercent(row.slowdownPercent),
+                      color: 'var(--viz-series)',
+                    },
+                    {
+                      label: 'current speed',
+                      value: formatMph(row.currentSpeedMph),
+                    },
+                    {
+                      label: 'free-flow speed',
+                      value: formatMph(row.freeFlowSpeedMph),
+                    },
+                    {
+                      label: 'temperature',
+                      value: formatTemperature(
+                        row.weather?.temperature ?? null
+                      ),
+                    },
+                  ]}
+                />
+              )
+            }}
+          />
+          <Bar
+            dataKey='value'
+            fill='var(--viz-series)'
+            radius={[0, 4, 4, 0]}
+            maxBarSize={24}
+            isAnimationActive={false}
+          >
+            <LabelList
+              dataKey='value'
+              position='right'
+              className='fill-foreground text-xs'
+              formatter={(v: unknown) => formatPercent(v)}
+            />
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </ChartFrame>
+  )
+}
+
+function WeatherCell({ weather }: { weather: WeatherObservation | null }) {
+  if (!weather) {
+    return (
+      <span className='flex items-center gap-1 text-xs text-muted-foreground'>
+        <CloudOff className='size-3.5' /> No recent station
+      </span>
+    )
+  }
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          variant='ghost'
+          size='sm'
+          className='h-auto flex-col items-start px-2 py-1 text-xs font-normal'
+        >
+          <span className='font-medium'>
+            {formatTemperature(weather.temperature)} · wind{' '}
+            {formatWind(weather.windSpeed)}
+          </span>
+          <span className='text-muted-foreground'>
+            {weather.stationName ?? weather.stationID}
+          </span>
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className='w-72 text-sm'>
+        <p className='mb-2 font-medium'>
+          {weather.stationName ?? MISSING} ({weather.stationID})
+        </p>
+        <dl className='grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs'>
+          <dt className='text-muted-foreground'>Temperature</dt>
+          <dd>{formatTemperature(weather.temperature)}</dd>
+          <dt className='text-muted-foreground'>Wind</dt>
+          <dd>{formatWind(weather.windSpeed)}</dd>
+          <dt className='text-muted-foreground'>Gusts</dt>
+          <dd>{formatWind(weather.windGust)}</dd>
+          <dt className='text-muted-foreground'>Visibility</dt>
+          <dd>{formatVisibility(weather.visibility)}</dd>
+          <dt className='text-muted-foreground'>Precip. (last 3 h)</dt>
+          <dd>{formatPrecipitation(weather.precipitationLast3Hours)}</dd>
+          <dt className='text-muted-foreground'>Humidity</dt>
+          <dd>{formatHumidity(weather.relHumidity)}</dd>
+          <dt className='text-muted-foreground'>Station distance</dt>
+          <dd>{formatMeters(weather.distanceMeters)}</dd>
+          <dt className='text-muted-foreground'>Observed</dt>
+          <dd>{formatDateTime(weather.observation_timestamp)}</dd>
+          <dt className='text-muted-foreground'>Retrieved</dt>
+          <dd>{formatDateTime(weather.query_timestamp)}</dd>
+        </dl>
+        <p className='mt-2 text-xs text-muted-foreground'>
+          National Weather Service observation, converted to US units.
+        </p>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+const columns: ColumnDef<WeatherConditionSegment, unknown>[] = [
+  {
+    id: 'road',
+    header: 'Segment',
+    cell: ({ row }) => (
+      <div className='flex flex-col'>
+        <SegmentLabel {...row.original} />
+        <span className='text-xs text-muted-foreground tabular-nums'>
+          #{row.original.segmentID}
+        </span>
+      </div>
+    ),
+  },
+  {
+    id: 'slowdown',
+    accessorFn: (r) => sortableNumber(r.slowdownPercent),
+    header: 'Slowdown',
+    meta: { className: 'text-end font-medium' },
+    cell: ({ row }) => <Val>{formatPercent(row.original.slowdownPercent)}</Val>,
+  },
+  {
+    id: 'speeds',
+    header: 'Current / free-flow',
+    meta: { className: 'text-end' },
+    cell: ({ row }) => (
+      <span className='tabular-nums'>
+        <Val>{formatMph(row.original.currentSpeedMph)}</Val>
+        <span className='text-muted-foreground'> / </span>
+        <Val>{formatMph(row.original.freeFlowSpeedMph)}</Val>
+      </span>
+    ),
+  },
+  {
+    id: 'observed',
+    header: 'Live observed',
+    cell: ({ row }) => {
+      const age = minutesAgo(row.original.trafficTimestamp)
+      return (
+        <div className='flex flex-col text-xs'>
+          <TimeVal
+            value={row.original.trafficTimestamp}
+            format={formatDateTime}
+          />
+          {age !== null && (
+            <span className='text-muted-foreground'>{age} min ago</span>
+          )}
+        </div>
+      )
+    },
+  },
+  {
+    id: 'weather',
+    header: 'Weather',
+    cell: ({ row }) => <WeatherCell weather={row.original.weather} />,
+  },
+  {
+    id: 'volume',
+    header: 'Historical vehicles/day',
+    meta: { className: 'text-end' },
+    cell: ({ row }) => (
+      <div className='flex flex-col items-end tabular-nums'>
+        <Val>{formatVolume(row.original.vehicleCount)}</Val>
+        <span className='text-xs text-muted-foreground'>
+          <TimeVal
+            value={row.original.historicalTimestamp}
+            format={formatDate}
+          />
+        </span>
+      </div>
+    ),
+  },
+  {
+    id: 'association',
+    header: 'Association',
+    cell: ({ row }) => (
+      <AssociationCell
+        association={row.original.association}
+        matchMethod={row.original.matchMethod}
+      />
+    ),
+  },
+  {
+    id: 'actions',
+    header: () => <span className='sr-only'>Actions</span>,
+    cell: ({ row }) => (
+      <SegmentActions
+        segmentID={row.original.segmentID}
+        roadname={row.original.roadname}
+      />
+    ),
+  },
+]

@@ -85,3 +85,24 @@
     height: 0;
   }
 }
+
+/* Chart roles (validated with the dataviz palette checker, light + dark).
+   --viz-series: single-series marks. --viz-increase / --viz-decrease: the
+   diverging pair for volume change (red = more traffic, blue = less).
+   --viz-band: min–max range band behind the Q2 average line. */
+:root {
+  --viz-series: #257de0;
+  --viz-increase: #ec4647;
+  --viz-decrease: #257de0;
+  --viz-band: #b6d5f8;
+  --viz-grid: oklch(0.929 0.013 255.508);
+  --viz-axis: oklch(0.554 0.046 257.417);
+}
+.dark {
+  --viz-series: #338ced;
+  --viz-increase: #eb6263;
+  --viz-decrease: #338ced;
+  --viz-band: #1757ac;
+  --viz-grid: oklch(0.279 0.041 260.031);
+  --viz-axis: oklch(0.704 0.04 256.788);
+}

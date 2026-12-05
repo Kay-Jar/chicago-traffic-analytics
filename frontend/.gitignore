@@ -33,3 +33,7 @@ dist-ssr
 **/__screenshots__/
 .vitest-attachments/
 /.tanstack/
+
+# Firebase
+.firebase/
+firebase-debug.log
