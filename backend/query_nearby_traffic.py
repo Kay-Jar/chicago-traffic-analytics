@@ -150,5 +150,6 @@ def nearbyTrafficConditions(userLatitude, userLongitude, radiusMiles):
             "trafficObservationsConsidered": len(latestByPoint),
             "unresolvedTrafficObservations": unresolved,
             "segmentsWithTrafficAssociation": sum(row["association"] is not None for row in results),
+            "trafficObservations": list(latestByPoint.values()),
             "results": results,
         }

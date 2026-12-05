@@ -202,6 +202,7 @@ def trafficWeatherConditions(latitude, longitude, radiusMeters=5000, limit=10, *
         "unresolvedTrafficObservations": unresolved,
         "totalComparableSegments": len(results),
         "results": results[:limit],
+        "trafficObservations": docs,
         "disclaimer": ("The road associations are only approximate. Multiple historic segments taken from the hsitorical Chicago dataset may share one TomTom observation. And the historical counts are not current counts!"),
     }
 

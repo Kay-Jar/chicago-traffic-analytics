@@ -58,18 +58,25 @@ function extractBackendMessage(body: string): string | null {
   return null
 }
 
-export async function apiGet<T>(
+async function apiRequest<T>(
   path: string,
   params: QueryParams,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  payload?: unknown
 ): Promise<T> {
   const url = buildApiUrl(path, params)
 
   let response: Response
   try {
     response = await fetch(url, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
+      method: payload === undefined ? 'GET' : 'POST',
+      headers: {
+        Accept: 'application/json',
+        ...(payload === undefined
+          ? {}
+          : { 'Content-Type': 'application/json' }),
+      },
+      body: payload === undefined ? undefined : JSON.stringify(payload),
       credentials: 'omit',
       signal,
     })
@@ -112,4 +119,16 @@ export async function apiGet<T>(
       response.status
     )
   }
+}
+
+export function apiGet<T>(
+  path: string,
+  params: QueryParams,
+  signal?: AbortSignal
+): Promise<T> {
+  return apiRequest<T>(path, params, signal)
+}
+
+export function apiPost<T>(path: string, payload: unknown): Promise<T> {
+  return apiRequest<T>(path, {}, undefined, payload)
 }

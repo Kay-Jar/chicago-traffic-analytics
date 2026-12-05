@@ -21,6 +21,7 @@ import {
   SLOWDOWN_LABELS,
   classifyLive,
   classifySlowdown,
+  observationSlowdown,
 } from './map-data'
 
 /** Speeds: an unknown value is never shown as 0 mph. */
@@ -134,6 +135,42 @@ function SegmentLinks({
 
 export function SegmentPopup({ feature }: { feature: MapResultFeature }) {
   const { ref } = feature
+  if (ref.kind === 'observation') {
+    const row = ref.row
+    return (
+      <div className='text-sm text-popover-foreground'>
+        <p className='font-semibold'>TomTom road observation</p>
+        <p className='my-2 text-xs text-muted-foreground'>
+          {row.roadGeometry
+            ? 'Returned road geometry'
+            : 'Requested probe location; road geometry unavailable'}
+          . Historical matching is not required to display this observation.
+        </p>
+        <dl className='grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs'>
+          <Row label='Current speed'>
+            <Speed value={row.currentSpeed} missing='Not reported' />
+          </Row>
+          <Row label='Free-flow speed'>
+            <Speed value={row.freeFlowSpeed} missing='Not reported' />
+          </Row>
+          <Row label='Slowdown'>{formatPercent(observationSlowdown(row))}</Row>
+          <Row label='Fetched'>
+            <Observed value={row.query_timestamp} />
+          </Row>
+          <Row label='Road closure'>
+            {row.roadClosure === true
+              ? 'Yes'
+              : row.roadClosure === false
+                ? 'No'
+                : 'Not reported'}
+          </Row>
+        </dl>
+        <p className='mt-2 text-xs break-all text-muted-foreground'>
+          Observation: {row._id}
+        </p>
+      </div>
+    )
+  }
   const row = ref.row
   const assoc = row.association
 

@@ -94,7 +94,7 @@ export function Overview() {
   return (
     <PageShell
       title='Chicago Traffic Analytics'
-      description='Explore historical City of Chicago traffic counts alongside live TomTom speeds and National Weather Service observations. Each page runs one read-only query against the traffic API. Start on the map, or open any query from the cards below.'
+      description='Explore historical City of Chicago traffic counts alongside live TomTom speeds and National Weather Service observations. Q1 and Q6 searches can collect a fresh TomTom observation before loading results. Historical queries remain read-only. Start on the map, or open any query from the cards below.'
     >
       <MapWorkspace />
 
@@ -181,9 +181,10 @@ export function Overview() {
               </code>
             </p>
             <Disclaimer>
-              Requests are read-only and never include credentials or tokens. If
-              the API is restricted again (HTTP 401/403), each page shows an
-              access error instead of results.
+              Q1 and Q6 submissions can save a TomTom observation. Requests
+              never include credentials or tokens. If the API is restricted
+              again (HTTP 401/403), each page shows an access error instead of
+              results.
             </Disclaimer>
           </CardContent>
         </Card>

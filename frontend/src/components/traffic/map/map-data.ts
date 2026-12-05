@@ -1,5 +1,6 @@
-import { toNumber } from '@/lib/api/ejson'
+import { parseEJsonDate, toNumber } from '@/lib/api/ejson'
 import {
+  type TrafficObservation,
   type NearbyResponse,
   type NearbySegment,
   type WeatherConditionSegment,
@@ -110,6 +111,7 @@ type PolygonFeature = {
 }
 
 export type MapFeatureRef =
+  | { kind: 'observation'; row: TrafficObservation }
   | { kind: 'nearby'; row: NearbySegment }
   | { kind: 'weather'; row: WeatherConditionSegment }
 
@@ -128,7 +130,9 @@ function validGeometry(value: unknown): PointGeometry | LineGeometry | null {
     Array.isArray(p) &&
     p.length >= 2 &&
     toNumber(p[0]) !== null &&
-    toNumber(p[1]) !== null
+    toNumber(p[1]) !== null &&
+    Math.abs(toNumber(p[0])!) <= 180 &&
+    Math.abs(toNumber(p[1])!) <= 90
   if (g.type === 'Point' && isPos(g.coordinates)) {
     const [lon, lat] = g.coordinates as unknown[]
     return { type: 'Point', coordinates: [toNumber(lon)!, toNumber(lat)!] }
@@ -162,7 +166,10 @@ export function nearbyFeatures(data: NearbyResponse): MapResultFeature[] {
       ref: { kind: 'nearby', row },
     })
   }
-  return out
+  return [
+    ...out,
+    ...observationFeatures(data.trafficObservations, 'nearby', data.asOf),
+  ]
 }
 
 export function weatherFeatures(
@@ -179,7 +186,10 @@ export function weatherFeatures(
       ref: { kind: 'weather', row },
     })
   }
-  return out
+  return [
+    ...out,
+    ...observationFeatures(data.trafficObservations, 'weather', data.asOf),
+  ]
 }
 
 /** Geodesic circle polygon (for the search-radius overlay). */
@@ -226,4 +236,57 @@ export function circleBounds(
     [longitude - dLon, latitude - dLat],
     [longitude + dLon, latitude + dLat],
   ]
+}
+
+export function observationSlowdown(row: TrafficObservation): number | null {
+  const speed = toNumber(row.currentSpeed)
+  const free = toNumber(row.freeFlowSpeed)
+  return speed !== null && speed >= 0 && free !== null && free > 0
+    ? (1 - speed / free) * 100
+    : null
+}
+
+/** Never invent a historical segment ID for a TomTom observation. */
+export function observationFeatures(
+  rows: TrafficObservation[] | undefined,
+  mode: 'nearby' | 'weather',
+  asOf: unknown
+): MapResultFeature[] {
+  const now = parseEJsonDate(asOf)?.getTime()
+  if (now === undefined) return []
+  const latest = new Map<string, TrafficObservation>()
+  for (const row of rows ?? []) {
+    const time = parseEJsonDate(row.query_timestamp)?.getTime()
+    if (
+      typeof row._id !== 'string' ||
+      time === undefined ||
+      time > now ||
+      now - time > 90 * 60_000
+    )
+      continue
+    const key = JSON.stringify(row.coordinates?.coordinates ?? row._id)
+    const previous = latest.get(key)
+    if (!previous || time > parseEJsonDate(previous.query_timestamp)!.getTime())
+      latest.set(key, row)
+  }
+  const features: MapResultFeature[] = []
+  for (const row of latest.values()) {
+    // The requested coordinate is a probe, not necessarily a point on the returned road.
+    const geometry =
+      validGeometry(row.roadGeometry) ?? validGeometry(row.coordinates)
+    if (!geometry) continue
+    const speed = toNumber(row.currentSpeed)
+    features.push({
+      id: `tomtom-${row._id}`,
+      category:
+        mode === 'weather'
+          ? classifySlowdown(observationSlowdown(row))
+          : speed !== null && speed >= 0
+            ? 'live'
+            : 'unknown',
+      geometry,
+      ref: { kind: 'observation', row },
+    })
+  }
+  return features
 }

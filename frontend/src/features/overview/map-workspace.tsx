@@ -11,6 +11,7 @@ import {
   weatherQuery,
 } from '@/lib/api/endpoints'
 import { DEFAULTS } from '@/lib/defaults'
+import { useTrafficCollection } from '@/hooks/use-traffic-collection'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { QueryForm } from '@/components/traffic/form-fields'
@@ -23,6 +24,7 @@ import {
   SlowdownClassNote,
 } from '@/components/traffic/map/map-legend'
 import { SegmentPopup } from '@/components/traffic/map/map-popups'
+import { ObservationList } from '@/components/traffic/map/observation-list'
 import { QueryMapCard } from '@/components/traffic/map/query-map-card'
 import { type LatLon, TrafficMap } from '@/components/traffic/map/traffic-map'
 import {
@@ -76,6 +78,7 @@ function withoutLocation<V extends LocationValues>(
  * on "Run query" — never on pan, zoom or map clicks.
  */
 export function MapWorkspace() {
+  const collection = useTrafficCollection()
   const [tab, setTab] = useState<Tab>('nearby')
   const [location, setLocation] = useState<LocationValues>(() => {
     const d = initialNearbyForm()
@@ -193,11 +196,14 @@ export function MapWorkspace() {
         <QueryForm
           bare
           layout='narrow'
-          busy={nearby.isFetching}
+          busy={nearby.isFetching || collection.busy}
           onSubmit={() => {
             const r = validateNearbyForm(nearbyForm)
             setNearbyErrors(r.errors)
-            if (r.params) setNearbyParams(r.params)
+            if (r.params) {
+              const submitted = r.params
+              void collection.run(submitted, () => setNearbyParams(submitted))
+            }
           }}
         >
           <NearbyFields
@@ -231,11 +237,14 @@ export function MapWorkspace() {
         <QueryForm
           bare
           layout='narrow'
-          busy={weather.isFetching}
+          busy={weather.isFetching || collection.busy}
           onSubmit={() => {
             const r = validateWeatherForm(weatherForm)
             setWeatherErrors(r.errors)
-            if (r.params) setWeatherParams(r.params)
+            if (r.params) {
+              const submitted = r.params
+              void collection.run(submitted, () => setWeatherParams(submitted))
+            }
           }}
         >
           <WeatherFields
@@ -251,6 +260,13 @@ export function MapWorkspace() {
 
   return (
     <>
+      {tab !== 'busy' && collection.message && (
+        <p role='status' className='text-sm'>
+          {collection.message}
+        </p>
+      )}
+      {tab === 'nearby' && <ObservationList data={nearbyData} />}
+      {tab === 'weather' && <ObservationList data={weatherData} />}
       <QueryMapCard
         legend={map.legend}
         aside={controls}
@@ -319,7 +335,7 @@ export function MapWorkspace() {
             idle={!weatherParams}
             idleMessage='Choose a location on the map (or type coordinates), adjust the radius in meters, then select Run query.'
             isEmpty={(d) => d.results.length === 0}
-            emptyMessage='No segment has a recent live speed observation in this radius (observations older than 90 minutes are ignored).'
+            emptyMessage='No historical segment has an associated recent live speed. Standalone TomTom observations are shown separately when available.'
           >
             {(d) => (
               <>

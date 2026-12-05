@@ -38,6 +38,7 @@ import {
   formatWind,
   minutesAgo,
 } from '@/lib/format'
+import { useTrafficCollection } from '@/hooks/use-traffic-collection'
 import { Button } from '@/components/ui/button'
 import {
   Popover,
@@ -67,6 +68,7 @@ import {
   SlowdownClassNote,
 } from '@/components/traffic/map/map-legend'
 import { SegmentPopup } from '@/components/traffic/map/map-popups'
+import { ObservationList } from '@/components/traffic/map/observation-list'
 import { QueryMapCard } from '@/components/traffic/map/query-map-card'
 import { TrafficMap } from '@/components/traffic/map/traffic-map'
 import { PageShell } from '@/components/traffic/page-shell'
@@ -89,6 +91,7 @@ import {
 const route = getRouteApi('/_app/weather')
 
 export function WeatherConditions() {
+  const collection = useTrafficCollection()
   const search = route.useSearch()
   const navigate = route.useNavigate()
 
@@ -118,7 +121,10 @@ export function WeatherConditions() {
   const submit = () => {
     const result = validateWeatherForm(form)
     setErrors(result.errors)
-    if (result.params) navigate({ search: result.params })
+    if (result.params) {
+      const submitted = result.params
+      void collection.run(submitted, () => navigate({ search: submitted }))
+    }
   }
 
   return (
@@ -140,7 +146,7 @@ export function WeatherConditions() {
         fitKey={params ? JSON.stringify(params) : null}
       />
 
-      <QueryForm onSubmit={submit} busy={query.isFetching}>
+      <QueryForm onSubmit={submit} busy={query.isFetching || collection.busy}>
         <WeatherFields
           idPrefix='wx'
           values={form}
@@ -149,12 +155,18 @@ export function WeatherConditions() {
         />
       </QueryForm>
 
+      {collection.message && (
+        <p role='status' className='text-sm'>
+          {collection.message}
+        </p>
+      )}
+      <ObservationList data={params ? query.data : undefined} />
       <QueryStatus
         query={query}
         idle={params === null}
         idleMessage='Click the map or enter coordinates, then run the query.'
         isEmpty={(data) => data.results.length === 0}
-        emptyMessage='No segment has a recent live speed observation in this radius (observations older than 90 minutes are ignored). Try a larger radius, or check again later.'
+        emptyMessage='No historical segment has an associated recent live speed in this radius. Standalone TomTom observations, when available, are shown separately.'
       >
         {(data) => <WeatherResults data={data} />}
       </QueryStatus>

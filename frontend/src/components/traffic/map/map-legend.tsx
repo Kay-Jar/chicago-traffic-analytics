@@ -73,6 +73,9 @@ export function MapLegend({ mode }: { mode: LegendMode }) {
         (['free', 'slow', 'heavy', 'unknown'] as const).map((c) => (
           <Item key={c} category={c} label={SLOWDOWN_LABELS[c]} />
         ))}
+      {mode === 'nearby' && (
+        <Item category='unknown' label='TomTom speed unknown' />
+      )}
       <SearchAreaItems />
     </ul>
   )
@@ -94,8 +97,10 @@ export function CoverageNote() {
     <p className='text-xs text-muted-foreground'>
       Live speeds exist only near our selected monitoring points and past user
       searches, from observations up to 90 minutes old. Areas without markers
-      have no stored observation; they are not free-flowing. Points mark segment
-      midpoints; no road geometry is drawn.
+      are not evidence of free-flowing traffic. Grey points show historical
+      segment midpoints; TomTom lines show returned road geometry independently
+      of historical matching. Observations may include the API’s 1 km matching
+      buffer beyond the search radius.
     </p>
   )
 }

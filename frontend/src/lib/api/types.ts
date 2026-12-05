@@ -43,6 +43,7 @@ export type NearbySegment = SegmentIdentity & {
 }
 
 export type NearbyResponse = {
+  trafficObservations?: TrafficObservation[]
   latitude: number
   longitude: number
   radiusMiles: number
@@ -160,6 +161,7 @@ export type WeatherConditionSegment = SegmentIdentity & {
 }
 
 export type WeatherConditionsResponse = {
+  trafficObservations?: TrafficObservation[]
   asOf: EJsonDate
   radiusMeters: number
   trafficMaxAgeMinutes: number
@@ -171,4 +173,21 @@ export type WeatherConditionsResponse = {
   totalComparableSegments: number
   results: WeatherConditionSegment[]
   disclaimer?: string
+}
+
+/** Stored TomTom data, independent of Chicago historical segment matching. */
+export type TrafficObservation = {
+  _id: string
+  coordinates: GeoPoint | null
+  roadGeometry?: { type: 'LineString'; coordinates: [number, number][] } | null
+  query_timestamp: EJsonDate
+  currentSpeed: EJsonNumber
+  freeFlowSpeed: EJsonNumber
+  requestedLocationName?: string | null
+  roadClosure?: boolean | null
+}
+
+export type CollectionResponse = {
+  cached: boolean
+  observation: TrafficObservation
 }

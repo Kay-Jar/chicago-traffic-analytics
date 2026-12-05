@@ -14,6 +14,7 @@ import {
   formatVolume,
   minutesAgo,
 } from '@/lib/format'
+import { useTrafficCollection } from '@/hooks/use-traffic-collection'
 import { DataTableColumnHeader } from '@/components/data-table'
 import {
   AssociationCell,
@@ -34,6 +35,7 @@ import {
 } from '@/components/traffic/map/map-data'
 import { CoverageNote } from '@/components/traffic/map/map-legend'
 import { SegmentPopup } from '@/components/traffic/map/map-popups'
+import { ObservationList } from '@/components/traffic/map/observation-list'
 import { QueryMapCard } from '@/components/traffic/map/query-map-card'
 import { TrafficMap } from '@/components/traffic/map/traffic-map'
 import { PageShell } from '@/components/traffic/page-shell'
@@ -51,6 +53,7 @@ import { type FieldErrors, sortableNumber } from '@/components/traffic/utils'
 const route = getRouteApi('/_app/nearby')
 
 export function NearbyTraffic() {
+  const collection = useTrafficCollection()
   const search = route.useSearch()
   const navigate = route.useNavigate()
 
@@ -78,7 +81,10 @@ export function NearbyTraffic() {
   const submit = () => {
     const result = validateNearbyForm(form)
     setErrors(result.errors)
-    if (result.params) navigate({ search: result.params })
+    if (result.params) {
+      const submitted = result.params
+      void collection.run(submitted, () => navigate({ search: submitted }))
+    }
   }
 
   return (
@@ -100,7 +106,7 @@ export function NearbyTraffic() {
         fitKey={params ? JSON.stringify(params) : null}
       />
 
-      <QueryForm onSubmit={submit} busy={query.isFetching}>
+      <QueryForm onSubmit={submit} busy={query.isFetching || collection.busy}>
         <NearbyFields
           idPrefix='nearby'
           values={form}
@@ -109,6 +115,12 @@ export function NearbyTraffic() {
         />
       </QueryForm>
 
+      {collection.message && (
+        <p role='status' className='text-sm'>
+          {collection.message}
+        </p>
+      )}
+      <ObservationList data={params ? query.data : undefined} />
       <QueryStatus
         query={query}
         idle={params === null}
@@ -138,7 +150,10 @@ function NearbyMap({
 }) {
   const selected = useMemo(() => formLocation(form), [form])
   const features = useMemo(() => (data ? nearbyFeatures(data) : []), [data])
-  const missing = data ? data.results.length - features.length : 0
+  const missing = data
+    ? data.results.length -
+      features.filter((feature) => feature.ref.kind === 'nearby').length
+    : 0
   return (
     <QueryMapCard
       legend='nearby'
