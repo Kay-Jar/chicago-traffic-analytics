@@ -21,7 +21,7 @@ def nearbyTrafficConditions(userLatitude, userLongitude, radiusMiles):
     
     radiusRadians = radiusMiles/3958.8
     now = datetime.now(timezone.utc)
-    cutoff = now-timedelta(minutes=90)
+    #cutoff = now-timedelta(minutes=90) # skipping cutoff for the idea that we want them to exist regardless of time and date. Later we will check for staleness
     
     pipeline = [
         {
@@ -69,18 +69,25 @@ def nearbyTrafficConditions(userLatitude, userLongitude, radiusMiles):
 
     segments = list(historic_traffic_observations.aggregate(pipeline,maxTimeMS=20000))
 
-    docs = list(current_traffic_observations.find(
-                {
-                    "query_timestamp": {"$gte": cutoff, "$lte": now},
-                    "coordinates": {
-                        "$geoWithin": {
-                            "$centerSphere": [[userLongitude, userLatitude], radiusRadians+1000/6371000]
-                        }
-                    },
-                },
-                max_time_ms=20000,
-            )
-        )
+    docs = list(current_traffic_observations.aggregate([
+    {"$match": { # get observations within the radius regardless of how old/stale it is
+        "query_timestamp": {"$lte": now},
+        "coordinates": {
+            "$geoWithin": {
+                "$centerSphere": [
+                    [userLongitude, userLatitude],
+                    radiusRadians+1000/6371000
+                ]
+            }
+        },
+    }},
+    {"$sort": {"query_timestamp": -1,"_id": 1}}, # sort from newest to oldest
+    {"$group": { # group by coords and keep the newest one
+        "_id": "$coordinates.coordinates",
+        "document": {"$first": "$$ROOT"}
+    }},
+    {"$replaceRoot": {"newRoot": "$document"}},
+], maxTimeMS=20000, allowDiskUse=True))
 
     latestByPoint = {}
     for doc in docs:
@@ -145,7 +152,7 @@ def nearbyTrafficConditions(userLatitude, userLongitude, radiusMiles):
             "longitude": userLongitude,
             "radiusMiles": radiusMiles,
             "asOf": now,
-            "trafficMaxAgeMinutes": 90,
+            "trafficMaxAgeMinutes": None, # was prev 90 for 90 mins. new implementation needs none
             "nearbySegmentCount": len(results),
             "trafficObservationsConsidered": len(latestByPoint),
             "unresolvedTrafficObservations": unresolved,
