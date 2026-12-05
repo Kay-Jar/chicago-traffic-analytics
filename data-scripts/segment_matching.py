@@ -100,6 +100,14 @@ def candidate_matches(document, segments, max_distance=25, max_request_distance=
         result["matchReason"] = "geometry_direction_unresolved"
         return result
 
+    # optimization step by using a bounded box. Throwback to 225
+    requestedPoint = None
+    minX = min(point[0] for point in road)-max_distance
+    maxX = max(point[0] for point in road)+max_distance
+    minY = min(point[1] for point in road)-max_distance
+    maxY = max(point[1] for point in road)+max_distance
+    
+
     for segment in segments:
         direction = DIRECTIONS.get(segment.get("direction"))
         if direction is None:
@@ -111,7 +119,11 @@ def candidate_matches(document, segments, max_distance=25, max_request_distance=
         except (KeyError, TypeError, ValueError, IndexError):
             continue
 
-        if math.dist(start, end) < 20:
+        # Reject segments outside the TomTom road bounding box
+        if not all((minX<=point[0]<=maxX) and (minY <= point[1] <= maxY) for point in (start, end, midpoint)):
+            continue
+
+        if math.dist(start, end) <20:
             continue
         if angle_difference(bearing(start,end), direction) > 45:
             continue
@@ -131,8 +143,10 @@ def candidate_matches(document, segments, max_distance=25, max_request_distance=
         if maximum_distance > max_distance:
             continue
 
-        requested_point = project(document["coordinates"]["coordinates"], origin)
-        request_distance,_ = position_on_road(requested_point, [start, end])
+        if requestedPoint is None:
+            requestedPoint =project(document["coordinates"]["coordinates"],origin)
+        
+        request_distance,_=position_on_road(requestedPoint,[start,end])
         if request_distance>max_request_distance:
             continue
 
