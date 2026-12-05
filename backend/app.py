@@ -17,6 +17,7 @@ from query4_volume_changes import trafficVolumeChanges # query 4 for volume chan
 from query5_directional_comparison import directionalTrafficComparison
 from query6_weather_conditions import trafficWeatherConditions # query 6 for weather conditions
 from query2_historical_trends import historicalTrafficTrends # query 2
+import math
 
 # reusing my collector from data-scripts/
 scriptsDirectory = Path(__file__).resolve().parents[1]/"data-scripts"
@@ -57,30 +58,48 @@ def geocodeAddress(session, address):
 
 @app.post("/api/traffic")
 def trafficByAddress():
+    location = None
     body = request.get_json(silent=True)
     if not isinstance(body, dict): # base case
         return jsonResponse({"ERROR": "Send a JSON object!"}, 400)
+    
+    if "latitude" in body or "longitude" in body:
+        latitude = body.get("latitude")
+        longitude = body.get("longitude")
 
-    address = body.get("address")
-    if not isinstance(address, str) or not address.strip(): # base case
-        return jsonResponse({"ERROR": "An address is required!"}, 400)
+        for val in (latitude, longitude):
+            if (isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val)):
+                return jsonResponse({"ERROR": "Latitude and longitude must be finite numbers!"}, 400)
 
-    address = address.strip()
-    if len(address) > 300: # base case
-        return jsonResponse({"ERROR": "The address is too long!"}, 400)
+        location = {"latitude": latitude,"longitude": longitude}
+
+    else:
+        address = body.get("address")
+        if not isinstance(address, str) or not address.strip():
+            return jsonResponse({"ERROR": "Provide an address or latitude and longitude!"},400)
+
+        address = address.strip()
+        if (len(address) > 300):
+            return jsonResponse({"ERROR": "The address is too long!"},400)
+        
+    # crashes when deploying/running query
+    #address = address.strip()
+    #if len(address) > 300: # base case
+        #return jsonResponse({"ERROR": "The address is too long!"}, 400)
 
     try:
         with requests.Session() as session:
-            location = geocodeAddress(session, address)
-            if location is None: # base case
-                return jsonResponse({"ERROR": "Address not found!"}, 404)
+            if location is None: # default check
+                location = geocodeAddress(session,address)
+                if location is None:
+                    return jsonResponse({"ERROR": "Address not found!"}, 404)
             latitude = location["latitude"]
             longitude = location["longitude"]
 
             # Approximate Chicago-area bounds, including nearby outskirts.
             # These are not exact city boundaries.
             if not ((41.60 <= latitude <= 42.10) and (-88.00 <= longitude <= -87.50)):
-                return jsonResponse({"ERROR": "The address is outside of the bounds of Chicago and/or what we can lookup!"},400)
+                return jsonResponse({"ERROR": "Location is outside of Chicago bounds!"},400)
 
             observation = findRecentTraffic(latitude, longitude)
             cached = observation is not None
