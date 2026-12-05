@@ -9,8 +9,10 @@ import requests
 from bson import json_util
 from flask import Flask, Response, request
 from pymongo.errors import PyMongoError
-from database_connection import current_traffic_observations
+from database_connection import current_traffic_observations, historic_traffic_observations, current_weather_observations
 from queries import findRecentTraffic
+from query_nearby_traffic import nearbyTrafficConditions
+from query_top_ten import busyRoadSegments
 from query4_volume_changes import trafficVolumeChanges # query 4 for volume changes
 from query5_directional_comparison import directionalTrafficComparison
 from query6_weather_conditions import trafficWeatherConditions # query 6 for weather conditions
@@ -111,7 +113,96 @@ def trafficByAddress():
         app.logger.error("Traffic lookup failure: %s",type(error).__name__)
         return jsonResponse({"ERROR": "Traffic lookup failed!"}, 500)
 
+# Query for top 10 busy areas GET request
+@app.get("/api/traffic-nearby")
+def trafficNearby():
+    try:
+        latitude = float(request.args.get("latitude"))
+        longitude = float(request.args.get("longitude"))
+        radiusMiles = float(request.args.get("radiusMiles", 5))
 
+        # validate Chicago-area bounds
+        if not ((41.60 <= latitude <= 42.10) and
+                (-88.00 <= longitude <= -87.50)):
+            return jsonResponse({"ERROR": "Location is outside of Chicago bounds!"}, 400)
+
+        if not (0 < radiusMiles <= 50):
+            return jsonResponse({"ERROR": "Invalid radius!"}, 400)
+
+        results = nearbyTrafficConditions(
+            latitude,
+            longitude,
+            radiusMiles
+        )
+
+        return jsonResponse(results)
+
+    except (TypeError, ValueError):
+        return jsonResponse({"ERROR": "Invalid query parameters!"}, 400)
+
+    except requests.RequestException as error:
+        # we want to avoid logging request URLs containing the API key or address!!
+        app.logger.error("External API failure: %s",type(error).__name__)
+        return jsonResponse({"ERROR": "Traffic provider unavailable!"},502)
+
+    except PyMongoError as error:
+        app.logger.error("Database failure: %s", type(error).__name__)
+        return jsonResponse({"ERROR": "Database unavailable!"}, 503)
+
+    except Exception as error:
+        app.logger.error("Traffic lookup failure: %s", type(error).__name__)
+        return jsonResponse({"ERROR": "Traffic lookup failed!"}, 500)
+
+
+# Query for top 10 busy areas GET request
+@app.get("/api/traffic-busy-segments")
+def trafficBusySegments():
+    try:
+        latitude = float(request.args.get("latitude"))
+        longitude = float(request.args.get("longitude"))
+        radiusMiles = float(request.args.get("radiusMiles", 5))
+        startDate = request.args.get("startDate")
+        endDate = request.args.get("endDate")
+
+        # validate Chicago-area bounds
+        if not ((41.60 <= latitude <= 42.10) and
+                (-88.00 <= longitude <= -87.50)):
+            return jsonResponse({"ERROR": "Location is outside of Chicago bounds!"}, 400)
+
+        if not (0 < radiusMiles <= 50):
+            return jsonResponse({"ERROR": "Invalid radius!"}, 400)
+
+        if not startDate or not endDate:
+            return jsonResponse({"ERROR": "Start and end dates are required!"}, 400)
+
+        if datetime.fromisoformat(startDate) > datetime.fromisoformat(endDate):
+            return jsonResponse({"ERROR": "Invalid date range!"}, 400)
+
+        results = BusyRoadSegments(
+            longitude,
+            latitude,
+            radiusMiles,
+            startDate,
+            endDate
+        )
+
+        return jsonResponse(results)
+
+    except (TypeError, ValueError):
+        return jsonResponse({"ERROR": "Invalid query parameters!"}, 400)
+
+    except requests.RequestException as error:
+        # we want to avoid logging request URLs containing the API key or address!!
+        app.logger.error("External API failure: %s",type(error).__name__)
+        return jsonResponse({"ERROR": "Traffic provider unavailable!"},502)
+
+    except PyMongoError as error:
+        app.logger.error("Database failure: %s", type(error).__name__)
+        return jsonResponse({"ERROR": "Database unavailable!"}, 503)
+
+    except Exception as error:
+        app.logger.error("Traffic lookup failure: %s", type(error).__name__)
+        return jsonResponse({"ERROR": "Traffic lookup failed!"}, 500)
 
 #QUERY 2 call
 @app.get("/api/traffic/historical-trends")
