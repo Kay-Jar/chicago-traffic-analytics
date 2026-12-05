@@ -106,3 +106,89 @@
   --viz-grid: oklch(0.279 0.041 260.031);
   --viz-axis: oklch(0.704 0.04 256.788);
 }
+
+/* ---- Map (MapLibre) ------------------------------------------------------ */
+.ct-selection-marker {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: var(--foreground);
+  border: 3px solid var(--background);
+  box-shadow:
+    0 0 0 2px var(--foreground),
+    0 2px 6px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+}
+.ct-selection-marker--legend {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-width: 2px;
+  box-shadow: 0 0 0 1.5px var(--foreground);
+}
+.maplibregl-map {
+  font-family: inherit;
+}
+.ct-popup {
+  z-index: 5;
+}
+.ct-popup .maplibregl-popup-content {
+  background: var(--popover);
+  color: var(--popover-foreground);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) - 2px);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  padding: 12px 14px;
+}
+.ct-popup .maplibregl-popup-close-button {
+  color: var(--muted-foreground);
+  font-size: 18px;
+  width: 26px;
+  height: 26px;
+  border-radius: 4px;
+}
+.ct-popup .maplibregl-popup-close-button:hover {
+  background: var(--accent);
+}
+.ct-popup.maplibregl-popup-anchor-top .maplibregl-popup-tip,
+.ct-popup.maplibregl-popup-anchor-top-left .maplibregl-popup-tip,
+.ct-popup.maplibregl-popup-anchor-top-right .maplibregl-popup-tip {
+  border-bottom-color: var(--popover);
+}
+.ct-popup.maplibregl-popup-anchor-bottom .maplibregl-popup-tip,
+.ct-popup.maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,
+.ct-popup.maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip {
+  border-top-color: var(--popover);
+}
+.ct-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip {
+  border-right-color: var(--popover);
+}
+.ct-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip {
+  border-left-color: var(--popover);
+}
+.dark .maplibregl-ctrl-group {
+  background: var(--popover);
+  box-shadow: 0 0 0 1px var(--border);
+}
+.dark .maplibregl-ctrl-group button + button {
+  border-top-color: var(--border);
+}
+.dark .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  filter: invert(1);
+}
+.dark .maplibregl-ctrl-attrib,
+.dark .maplibregl-ctrl-attrib.maplibregl-compact {
+  background: rgb(15 23 42 / 0.85);
+  color: var(--muted-foreground);
+}
+.dark .maplibregl-ctrl-attrib a {
+  color: var(--foreground);
+}
+.dark .maplibregl-ctrl-attrib-button {
+  filter: invert(1);
+}
+.dark .maplibregl-ctrl-scale {
+  background: rgb(15 23 42 / 0.75);
+  color: var(--foreground);
+  border-color: var(--muted-foreground);
+}

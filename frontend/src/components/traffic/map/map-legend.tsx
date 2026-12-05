@@ -1,0 +1,101 @@
+import { useTheme } from '@/context/theme-provider'
+import {
+  LIVE_LABELS,
+  type MarkerCategory,
+  SLOWDOWN_LABELS,
+  markerStyles,
+} from './map-data'
+
+function Swatch({ category }: { category: MarkerCategory }) {
+  const { resolvedTheme } = useTheme()
+  const s = markerStyles(resolvedTheme).styles[category]
+  return (
+    <span
+      aria-hidden
+      className='inline-block size-3 shrink-0 rounded-full'
+      style={{
+        background: s.fill,
+        border: `${s.hollow ? 2 : 1}px solid ${s.stroke}`,
+      }}
+    />
+  )
+}
+
+function Item({
+  category,
+  label,
+}: {
+  category: MarkerCategory
+  label: string
+}) {
+  return (
+    <li className='flex items-center gap-1.5'>
+      <Swatch category={category} />
+      {label}
+    </li>
+  )
+}
+
+function SearchAreaItems() {
+  return (
+    <>
+      <li className='flex items-center gap-1.5'>
+        <span
+          aria-hidden
+          className='ct-selection-marker ct-selection-marker--legend'
+        />
+        Selected location
+      </li>
+      <li className='flex items-center gap-1.5'>
+        <span
+          aria-hidden
+          className='inline-block size-3 rounded-full border border-dashed border-[var(--viz-series)] bg-[var(--viz-series)]/10'
+        />
+        Search radius
+      </li>
+    </>
+  )
+}
+
+export type LegendMode = 'nearby' | 'weather' | 'area'
+
+export function MapLegend({ mode }: { mode: LegendMode }) {
+  return (
+    <ul
+      className='flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground'
+      aria-label='Map legend'
+    >
+      {mode === 'nearby' &&
+        (['live', 'matched-no-speed', 'historical'] as const).map((c) => (
+          <Item key={c} category={c} label={LIVE_LABELS[c]} />
+        ))}
+      {mode === 'weather' &&
+        (['free', 'slow', 'heavy', 'unknown'] as const).map((c) => (
+          <Item key={c} category={c} label={SLOWDOWN_LABELS[c]} />
+        ))}
+      <SearchAreaItems />
+    </ul>
+  )
+}
+
+export function SlowdownClassNote() {
+  return (
+    <p className='text-xs text-muted-foreground'>
+      Colours use our own classification of slowdown = (1 − current ÷ free-flow
+      speed) × 100. Below 10% is free flow, 10–30% slow, 30% or more heavy;
+      negative values (faster than free-flow) count as free flow. A missing
+      speed is shown as unknown, never as zero.
+    </p>
+  )
+}
+
+export function CoverageNote() {
+  return (
+    <p className='text-xs text-muted-foreground'>
+      Live speeds exist only near our selected monitoring points and past user
+      searches, from observations up to 90 minutes old. Areas without markers
+      have no stored observation; they are not free-flowing. Points mark segment
+      midpoints; no road geometry is drawn.
+    </p>
+  )
+}

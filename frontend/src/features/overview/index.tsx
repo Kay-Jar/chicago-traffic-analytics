@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/card'
 import { Disclaimer } from '@/components/traffic/cells'
 import { PageShell } from '@/components/traffic/page-shell'
+import { MapWorkspace } from './map-workspace'
 
 type QueryCard = {
   id: string
@@ -93,8 +94,11 @@ export function Overview() {
   return (
     <PageShell
       title='Chicago Traffic Analytics'
-      description='Explore historical City of Chicago traffic counts alongside live TomTom speeds and National Weather Service observations. Each page runs one read-only query against the traffic API.'
+      description='Explore historical City of Chicago traffic counts alongside live TomTom speeds and National Weather Service observations. Each page runs one read-only query against the traffic API. Start on the map, or open any query from the cards below.'
     >
+      <MapWorkspace />
+
+      <h2 className='pt-2 text-lg font-semibold'>All queries</h2>
       <div className='grid gap-4 md:grid-cols-2 xl:grid-cols-3'>
         {QUERIES.map((q) => (
           <Card key={q.id} className='justify-between'>
@@ -177,9 +181,9 @@ export function Overview() {
               </code>
             </p>
             <Disclaimer>
-              The traffic API currently requires Google authentication, so
-              queries fail until public access or a hosting proxy is configured
-              for this site. The site never sends credentials or tokens.
+              Requests are read-only and never include credentials or tokens. If
+              the API is restricted again (HTTP 401/403), each page shows an
+              access error instead of results.
             </Disclaimer>
           </CardContent>
         </Card>

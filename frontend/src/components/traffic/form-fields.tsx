@@ -49,36 +49,50 @@ export function QueryForm({
   submitLabel = 'Run query',
   busy,
   footer,
+  layout = 'wide',
+  bare = false,
 }: {
   onSubmit: () => void
   children: React.ReactNode
   submitLabel?: string
   busy?: boolean
   footer?: React.ReactNode
+  /** 'narrow' uses at most two columns, for side panels. */
+  layout?: 'wide' | 'narrow'
+  /** Render without the surrounding card. */
+  bare?: boolean
 }) {
+  const form = (
+    <form
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault()
+        onSubmit()
+      }}
+      className='flex flex-col gap-4'
+    >
+      <div
+        className={
+          layout === 'wide'
+            ? 'grid gap-4 sm:grid-cols-2 lg:grid-cols-4'
+            : 'grid gap-3 sm:grid-cols-2'
+        }
+      >
+        {children}
+      </div>
+      <div className='flex flex-wrap items-center gap-3'>
+        <Button type='submit' disabled={busy}>
+          <Play />
+          {busy ? 'Running…' : submitLabel}
+        </Button>
+        {footer}
+      </div>
+    </form>
+  )
+  if (bare) return form
   return (
     <Card>
-      <CardContent>
-        <form
-          noValidate
-          onSubmit={(event) => {
-            event.preventDefault()
-            onSubmit()
-          }}
-          className='flex flex-col gap-4'
-        >
-          <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-4'>
-            {children}
-          </div>
-          <div className='flex flex-wrap items-center gap-3'>
-            <Button type='submit' disabled={busy}>
-              <Play />
-              {busy ? 'Running…' : submitLabel}
-            </Button>
-            {footer}
-          </div>
-        </form>
-      </CardContent>
+      <CardContent>{form}</CardContent>
     </Card>
   )
 }

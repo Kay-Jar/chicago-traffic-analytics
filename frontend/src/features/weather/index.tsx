@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
 import { type ColumnDef } from '@tanstack/react-table'
@@ -15,7 +15,7 @@ import {
   YAxis,
 } from 'recharts'
 import { toNumber } from '@/lib/api/ejson'
-import { weatherQuery } from '@/lib/api/endpoints'
+import { type WeatherParams, weatherQuery } from '@/lib/api/endpoints'
 import {
   type WeatherConditionSegment,
   type WeatherConditionsResponse,
@@ -56,18 +56,31 @@ import {
 } from '@/components/traffic/cells'
 import { ChartFrame, ChartTooltipBox } from '@/components/traffic/chart-parts'
 import { TrafficTable } from '@/components/traffic/data-table'
+import { QueryForm } from '@/components/traffic/form-fields'
 import {
-  Field,
-  PresetLocationSelect,
-  QueryForm,
-} from '@/components/traffic/form-fields'
+  SLOWDOWN_LABELS,
+  classifySlowdown,
+  weatherFeatures,
+} from '@/components/traffic/map/map-data'
+import {
+  CoverageNote,
+  SlowdownClassNote,
+} from '@/components/traffic/map/map-legend'
+import { SegmentPopup } from '@/components/traffic/map/map-popups'
+import { QueryMapCard } from '@/components/traffic/map/query-map-card'
+import { TrafficMap } from '@/components/traffic/map/traffic-map'
 import { PageShell } from '@/components/traffic/page-shell'
+import { WeatherFields } from '@/components/traffic/query-form-fields'
+import {
+  type WeatherFormValues,
+  formLocation,
+  initialWeatherForm,
+  metersValue,
+  validateWeatherForm,
+} from '@/components/traffic/query-forms'
 import { QueryStatus } from '@/components/traffic/query-status'
 import {
   type FieldErrors,
-  hasErrors,
-  parseNumber,
-  validateChicagoPoint,
   axisProps,
   gridProps,
   sortableNumber,
@@ -75,22 +88,16 @@ import {
 
 const route = getRouteApi('/_app/weather')
 
-type FormKey = 'latitude' | 'longitude' | 'radiusMeters' | 'limit'
-
 export function WeatherConditions() {
   const search = route.useSearch()
   const navigate = route.useNavigate()
-  const d = DEFAULTS.weather
 
-  const [form, setForm] = useState({
-    latitude: String(search.latitude ?? d.latitude),
-    longitude: String(search.longitude ?? d.longitude),
-    radiusMeters: String(search.radiusMeters ?? d.radiusMeters),
-    limit: String(search.limit ?? d.limit),
-  })
-  const [errors, setErrors] = useState<FieldErrors<FormKey>>({})
+  const [form, setForm] = useState<WeatherFormValues>(() =>
+    initialWeatherForm(search)
+  )
+  const [errors, setErrors] = useState<FieldErrors<keyof WeatherFormValues>>({})
 
-  const params =
+  const params: WeatherParams | null =
     search.latitude !== undefined &&
     search.longitude !== undefined &&
     search.radiusMeters !== undefined &&
@@ -104,30 +111,14 @@ export function WeatherConditions() {
       : null
 
   const query = useQuery({
-    ...weatherQuery(params ?? d),
+    ...weatherQuery(params ?? DEFAULTS.weather),
     enabled: params !== null,
   })
 
   const submit = () => {
-    const next: FieldErrors<FormKey> = {
-      ...validateChicagoPoint(form.latitude, form.longitude, false),
-    }
-    const radius = parseNumber(form.radiusMeters)
-    if (radius === null || radius < 1 || radius > 50000)
-      next.radiusMeters = 'Radius must be between 1 and 50,000 meters.'
-    const limit = Number(form.limit)
-    if (!Number.isInteger(limit) || limit < 1 || limit > 100)
-      next.limit = 'Enter a whole number from 1 to 100.'
-    setErrors(next)
-    if (hasErrors(next)) return
-    navigate({
-      search: {
-        latitude: Number(form.latitude),
-        longitude: Number(form.longitude),
-        radiusMeters: radius!,
-        limit,
-      },
-    })
+    const result = validateWeatherForm(form)
+    setErrors(result.errors)
+    if (result.params) navigate({ search: result.params })
   }
 
   return (
@@ -136,55 +127,32 @@ export function WeatherConditions() {
       title='Weather and traffic slowdowns'
       description='Segments ranked by current slowdown — the reduction of live speed relative to free-flow speed — with the nearest recent weather observation.'
     >
+      <WeatherMap
+        form={form}
+        onSelectLocation={(loc) =>
+          setForm((f) => ({
+            ...f,
+            latitude: String(loc.latitude),
+            longitude: String(loc.longitude),
+          }))
+        }
+        data={params ? query.data : undefined}
+        fitKey={params ? JSON.stringify(params) : null}
+      />
+
       <QueryForm onSubmit={submit} busy={query.isFetching}>
-        <PresetLocationSelect
-          onSelect={(lat, lon) =>
-            setForm((f) => ({
-              ...f,
-              latitude: String(lat),
-              longitude: String(lon),
-            }))
-          }
-        />
-        <Field
-          id='wx-lat'
-          label='Latitude'
-          inputMode='decimal'
-          value={form.latitude}
-          error={errors.latitude}
-          onChange={(e) => setForm({ ...form, latitude: e.target.value })}
-        />
-        <Field
-          id='wx-lon'
-          label='Longitude'
-          inputMode='decimal'
-          value={form.longitude}
-          error={errors.longitude}
-          onChange={(e) => setForm({ ...form, longitude: e.target.value })}
-        />
-        <Field
-          id='wx-radius'
-          label='Radius (meters)'
-          inputMode='numeric'
-          value={form.radiusMeters}
-          error={errors.radiusMeters}
-          hint='1 to 50,000.'
-          onChange={(e) => setForm({ ...form, radiusMeters: e.target.value })}
-        />
-        <Field
-          id='wx-limit'
-          label='Max results'
-          inputMode='numeric'
-          value={form.limit}
-          error={errors.limit}
-          hint='1 to 100.'
-          onChange={(e) => setForm({ ...form, limit: e.target.value })}
+        <WeatherFields
+          idPrefix='wx'
+          values={form}
+          errors={errors}
+          onChange={setForm}
         />
       </QueryForm>
 
       <QueryStatus
         query={query}
         idle={params === null}
+        idleMessage='Click the map or enter coordinates, then run the query.'
         isEmpty={(data) => data.results.length === 0}
         emptyMessage='No segment has a recent live speed observation in this radius (observations older than 90 minutes are ignored). Try a larger radius, or check again later.'
       >
@@ -194,7 +162,54 @@ export function WeatherConditions() {
   )
 }
 
-function WeatherResults({ data }: { data: WeatherConditionsResponse }) {
+/** Map with location picking (form, meters) and Q6 results coloured by slowdown. */
+function WeatherMap({
+  form,
+  onSelectLocation,
+  data,
+  fitKey,
+  aside,
+}: {
+  form: WeatherFormValues
+  onSelectLocation: (loc: { latitude: number; longitude: number }) => void
+  data: WeatherConditionsResponse | undefined
+  fitKey: string | null
+  aside?: React.ReactNode
+}) {
+  const selected = useMemo(() => formLocation(form), [form])
+  const features = useMemo(() => (data ? weatherFeatures(data) : []), [data])
+  return (
+    <QueryMapCard
+      legend='weather'
+      aside={aside}
+      footer={
+        <>
+          <SlowdownClassNote />
+          <CoverageNote />
+          {data && data.totalComparableSegments > data.results.length && (
+            <p className='text-xs text-muted-foreground'>
+              Showing the {data.results.length} worst of{' '}
+              {data.totalComparableSegments} comparable segments (max results
+              setting).
+            </p>
+          )}
+        </>
+      }
+    >
+      <TrafficMap
+        label='Map of traffic slowdowns. Click to choose a search location.'
+        selected={selected}
+        radiusMeters={metersValue(form.radiusMeters)}
+        onSelectLocation={onSelectLocation}
+        features={features}
+        renderPopup={(f) => <SegmentPopup feature={f} />}
+        fitKey={fitKey}
+      />
+    </QueryMapCard>
+  )
+}
+
+export function WeatherResults({ data }: { data: WeatherConditionsResponse }) {
   return (
     <>
       <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-4'>
@@ -410,7 +425,14 @@ const columns: ColumnDef<WeatherConditionSegment, unknown>[] = [
     accessorFn: (r) => sortableNumber(r.slowdownPercent),
     header: 'Slowdown',
     meta: { className: 'text-end font-medium' },
-    cell: ({ row }) => <Val>{formatPercent(row.original.slowdownPercent)}</Val>,
+    cell: ({ row }) => (
+      <div className='flex flex-col items-end'>
+        <Val>{formatPercent(row.original.slowdownPercent)}</Val>
+        <span className='text-xs font-normal text-muted-foreground'>
+          {SLOWDOWN_LABELS[classifySlowdown(row.original.slowdownPercent)]}
+        </span>
+      </div>
+    ),
   },
   {
     id: 'speeds',
