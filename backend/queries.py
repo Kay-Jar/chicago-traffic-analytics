@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta, timezone
-from database_connection import current_traffic_observations
+from database_connection import current_traffic_observations, historic_traffic_observations, current_weather_observations
 
 # lookup returns the nearest observation within 500 meters collected in the last 30 minutes
 def findRecentTraffic(latitude,longitude,maxAgeMinutes=30,maxDistanceMeters=500):
@@ -17,3 +17,4 @@ def findRecentTraffic(latitude,longitude,maxAgeMinutes=30,maxDistanceMeters=500)
         },
         "query_timestamp": {"$gte":cutoff},
     })
+
