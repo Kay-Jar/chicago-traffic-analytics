@@ -36,8 +36,8 @@ def trafficWeatherConditions(latitude, longitude, radiusMeters=5000, limit=10, *
 
 
     now = utc(asOf or datetime.now(timezone.utc))
-    trafficCutoff = now-timedelta(minutes=90)
-    weatherMaxAge = timedelta(hours=3)
+    #trafficCutoff = now-timedelta(minutes=90) # like Q1 this is not needed in new implementation
+    weatherMaxAge = timedelta(hours=3) 
     center = [longitude,latitude]
 
     segments = list(db["historic_traffic_observations"].aggregate([ # GET latest historic records for nearby segments
@@ -72,14 +72,24 @@ def trafficWeatherConditions(latitude, longitude, radiusMeters=5000, limit=10, *
     ],maxTimeMS=20000))
 
     if sampleDocuments is None:
-        docs = list(db["current_traffic_observations"].find({
-            "query_timestamp": {"$gte": trafficCutoff, "$lte": now},
-            "coordinates": {
-                "$geoWithin": {
-                    "$centerSphere": [center,((radiusMeters+1000) /6371000)]
-                }
-            },
-        },max_time_ms=20000))
+        docs = list(db["current_traffic_observations"].aggregate([
+            {"$match": { # same reasoning as in query_nearby_traffic
+                "query_timestamp": {"$lte": now},
+                "coordinates": {
+                    "$geoWithin": {
+                        "$centerSphere": [
+                            center, (radiusMeters+1000)/6371000
+                        ]
+                    }
+                },
+            }},
+            {"$sort": {"query_timestamp": -1,"_id": 1}},
+            {"$group": {
+                "_id": "$coordinates.coordinates",
+                "document": {"$first": "$$ROOT"}
+            }},
+            {"$replaceRoot": {"newRoot": "$document"}},
+        ], maxTimeMS=20000,allowDiskUse=True))
     else:
         docs=list(sampleDocuments)
 
@@ -87,7 +97,8 @@ def trafficWeatherConditions(latitude, longitude, radiusMeters=5000, limit=10, *
     latestByPoint = {} # keep fresh docs
     for doc in docs:
         timestamp = utc(doc["query_timestamp"])
-        if not (trafficCutoff <= timestamp <= now):
+        #if not (trafficCutoff <= timestamp <= now): # old implementaion 
+        if timestamp>now:
             continue
 
         point = tuple(doc["coordinates"]["coordinates"])
@@ -194,7 +205,7 @@ def trafficWeatherConditions(latitude, longitude, radiusMeters=5000, limit=10, *
     return {
         "asOf": now,
         "radiusMeters": radiusMeters,
-        "trafficMaxAgeMinutes": 90,
+        "trafficMaxAgeMinutes": None, # prev implementaion 90
         "weatherMaxAgeMinutes": 180,
         "weatherRadiusMeters": 50000,
         "nearbyHistoricalSegments": len(segments),
