@@ -14,6 +14,7 @@ from queries import findRecentTraffic
 from query4_volume_changes import trafficVolumeChanges # query 4 for volume changes
 from query5_directional_comparison import directionalTrafficComparison
 from query6_weather_conditions import trafficWeatherConditions # query 6 for weather conditions
+from query2_historical_trends import historicalTrafficTrends # query 2
 
 # reusing my collector from data-scripts/
 scriptsDirectory = Path(__file__).resolve().parents[1]/"data-scripts"
@@ -109,6 +110,29 @@ def trafficByAddress():
     except Exception as error:
         app.logger.error("Traffic lookup failure: %s",type(error).__name__)
         return jsonResponse({"ERROR": "Traffic lookup failed!"}, 500)
+
+
+
+#QUERY 2 call
+@app.get("/api/traffic/historical-trends")
+def historicalTrends():
+    try:
+        parameters = {name: request.args.get(name) for name in ("segmentID", "startDate", "endDate")}
+
+        if not all(parameters.values()):
+            return jsonResponse({"ERROR": "MUST provide segmentID, startDate, and endDate!"},400)
+
+        result = historicalTrafficTrends(segmentID=int(parameters["segmentID"]), startDate=parameters["startDate"], endDate=parameters["endDate"])
+        return jsonResponse(result)
+
+    except ValueError as error: # return error to longs especially if something got messed up with the json
+        return jsonResponse({"ERROR": str(error)},400)
+
+    except PyMongoError as error:
+        app.logger.error("Historical trends query failed: %s",type(error).__name__)
+        return jsonResponse({"ERROR": "Database query failed!"},503) # pymong error
+
+
 
 
 
