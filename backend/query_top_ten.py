@@ -14,10 +14,9 @@ def busyRoadSegments(userLongitude, userLatitude, radiusMiles, startDate, endDat
                         ]
                     }
                 },
-                "timestamp": {
-                    "$gte": startDate,
-                    "$lte": endDate
-                }
+                "timestamp": { "$gte": startDate, "$lt": endDate },
+                "segmentID": {"$type": "number"},
+                "vehicleCount": {"$type": "number", "$gte": 0},
             }
         },
         {
@@ -28,7 +27,7 @@ def busyRoadSegments(userLongitude, userLatitude, radiusMiles, startDate, endDat
             }
         },
         {
-            "$sort": {"averageVolume": -1}
+            "$sort": {"averageVolume": -1, "_id": 1 }
         },
         {
             "$limit": 10
@@ -42,4 +41,4 @@ def busyRoadSegments(userLongitude, userLatitude, radiusMiles, startDate, endDat
             }
         }
     ]
-    return list(historic_traffic_observations.aggregate(pipeline))
+    return list(historic_traffic_observations.aggregate(pipeline, maxTimeMS = 20000)) # need to bound prior to deploying in case something hangs

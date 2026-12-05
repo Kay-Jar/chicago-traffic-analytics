@@ -17,7 +17,6 @@ from query4_volume_changes import trafficVolumeChanges # query 4 for volume chan
 from query5_directional_comparison import directionalTrafficComparison
 from query6_weather_conditions import trafficWeatherConditions # query 6 for weather conditions
 from query2_historical_trends import historicalTrafficTrends # query 2
-from query_top_ten import BusyRoadSegments
 
 # reusing my collector from data-scripts/
 scriptsDirectory = Path(__file__).resolve().parents[1]/"data-scripts"
@@ -176,10 +175,13 @@ def trafficBusySegments():
         if not startDate or not endDate:
             return jsonResponse({"ERROR": "Start and end dates are required!"}, 400)
 
-        if datetime.fromisoformat(startDate) > datetime.fromisoformat(endDate):
+        startDate = datetime.strptime(startDate,"%Y-%m-%d").replace(tzinfo=timezone.utc)
+        endDate = datetime.strptime(endDate,"%Y-%m-%d").replace(tzinfo=timezone.utc)
+
+        if startDate >= endDate:
             return jsonResponse({"ERROR": "Invalid date range!"}, 400)
 
-        results = BusyRoadSegments(
+        results = busyRoadSegments(
             longitude,
             latitude,
             radiusMiles,
