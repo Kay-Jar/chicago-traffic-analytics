@@ -1,0 +1,14 @@
+.gcloudignore
+.git/
+.vscode/
+.gitignore
+#!include:.gitignore
+**/.venv/
+**/venv/
+**/__pycache__/
+**/*.pyc
+**/.env
+**/.env.*
+**/node_modules/
+**/data/
+frontend/

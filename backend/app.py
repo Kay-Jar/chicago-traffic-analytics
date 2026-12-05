@@ -13,6 +13,9 @@ from database_connection import current_traffic_observations, historic_traffic_o
 from queries import findRecentTraffic
 from query_nearby_traffic import nearbyTrafficConditions
 from query_top_ten import busyRoadSegments
+from query4_volume_changes import trafficVolumeChanges # query 4 for volume changes
+from query5_directional_comparison import directionalTrafficComparison
+from query6_weather_conditions import trafficWeatherConditions # query 6 for weather conditions
 
 # reusing my collector from data-scripts/
 scriptsDirectory = Path(__file__).resolve().parents[1]/"data-scripts"
@@ -199,6 +202,67 @@ def trafficBusySegments():
     except Exception as error:
         app.logger.error("Traffic lookup failure: %s", type(error).__name__)
         return jsonResponse({"ERROR": "Traffic lookup failed!"}, 500)
+
+# QEURY 4 call
+@app.get("/api/traffic/volume-changes")
+def volumeChanges():
+    try:
+        parameters = {name: request.args.get(name) for name in ("start1","end1","start2","end2")} 
+
+        if not all(parameters.values()): # check if proper passed args
+            return jsonResponse({"ERROR": "You NEED to provide start1, end1, start2, and end2!"}, 400)
+
+        result = trafficVolumeChanges(**parameters, limit=int(request.args.get("limit","10"))) # call query
+        return jsonResponse(result)
+
+    except ValueError as error:
+        return jsonResponse({"ERROR": str(error)}, 400)
+
+    except PyMongoError as error: # mongodb errors
+        app.logger.error("Volume comparison failed: %s", type(error).__name__)
+        return jsonResponse({"ERROR": "Database query failed!"}, 503) # 503 error here in case you are ctrl+fing when setting up GCP    
+
+
+# QUERY 5 call
+@app.get("/api/traffic/directional-comparison")
+def directionalComparison():
+    try:
+        parameters = {name: request.args.get(name) for name in ("roadName","startDate","endDate")}
+
+        if not all(parameters.values()):
+            return jsonResponse({"ERROR": "You NEED to provide roadName, startDate, and endDate!"}, 400)
+
+        result = directionalTrafficComparison(**parameters)
+        return jsonResponse(result)
+
+    except ValueError as error:
+        return jsonResponse({"ERROR": str(error)}, 400)
+
+    except PyMongoError as error:
+        app.logger.error("Directional comparison failed: %s", type(error).__name__)
+        return jsonResponse({"ERROR": "Database query failed!"}, 503)
+
+
+# QUERY 6 call
+@app.get("/api/traffic/weather-conditions")
+def weatherConditions():
+    try:
+        lat = request.args.get("latitude")
+        long = request.args.get("longitude")
+        if lat is None or long is None: # default check
+            return jsonResponse({"ERROR": "PROVIDE the latitude and longitude!"},400)
+
+        result = trafficWeatherConditions(latitude=float(lat), longitude=float(long), radiusMeters=float(request.args.get("radiusMeters", "5000")), limit=int(request.args.get("limit", "10")))
+        return jsonResponse(result)
+
+    except ValueError as error: # something went wrong. Just throw the error out for the logs not my problem until later if the math is all messed up
+        return jsonResponse({"ERROR": str(error)},400)
+
+    except PyMongoError as error:
+        app.logger.error("The weather conditions query failed: %s",type(error).__name__)
+        return jsonResponse({"ERROR": "Database query failed."},503) # 503 for a failed query
+
+
 
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=5000)
