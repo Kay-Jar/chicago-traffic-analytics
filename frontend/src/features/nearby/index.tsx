@@ -89,10 +89,10 @@ export function NearbyTraffic() {
 
   return (
     <PageShell
-      eyebrow='Q1 · Live + historical'
+      eyebrow='Q1 · Recorded + historical'
       title='Nearby traffic conditions'
-      description='Every historical count segment within a radius, with its latest reported average daily volume and — where a recent TomTom observation could be associated — the live speed.'
-    >
+      description='Every historical count segment within a radius, with its latest reported average daily volume and — where a TomTom observation could be associated — the latest recorded speed.'
+      >
       <NearbyMap
         form={form}
         onSelectLocation={(loc) =>
@@ -197,27 +197,27 @@ export function NearbyResults({ data }: { data: NearbyResponse }) {
           hint={`${data.radiusMiles} mi around ${data.latitude}, ${data.longitude}`}
         />
         <StatTile
-          label='With live association'
+          label='	With traffic association'
           value={formatInteger(data.segmentsWithTrafficAssociation)}
-          hint={`${formatInteger(withLive)} report a current speed`}
+          hint={`${formatInteger(withLive)} report a recorded speed`}
         />
         <StatTile
-          label='Live observations used'
+          label='Traffic observations used'
           value={formatInteger(data.trafficObservationsConsidered)}
           hint={`${formatInteger(data.unresolvedTrafficObservations)} could not be matched to a segment`}
         />
         <StatTile
           label='As of'
           value={formatDateTime(data.asOf)}
-          hint={`Live speeds no older than ${data.trafficMaxAgeMinutes} min`}
+          hint="Latest stored speeds; check observation timestamps"
         />
       </div>
 
       <Disclaimer>
         Historical volume is the source&apos;s reported average vehicles/day for
-        the latest available date — not a live count. Live speeds (mph) are
+        the latest available date — not a live count. Recorded speeds (mph) are
         associated with segments approximately, by road geometry; segments
-        without a recent observation show no speed rather than zero.
+        without a matched observation show no speed rather than zero.
       </Disclaimer>
 
       <SectionCard
@@ -276,7 +276,7 @@ const columns: ColumnDef<NearbySegment, unknown>[] = [
     id: 'status',
     accessorFn: (r) => LIVE_LABELS[classifyLive(r)],
     header: ({ column }) => (
-      <DataTableColumnHeader column={column} title='Live data' />
+      <DataTableColumnHeader column={column} title='Traffic data' />
     ),
     cell: ({ row }) => (
       <span className='text-xs'>{LIVE_LABELS[classifyLive(row.original)]}</span>
@@ -286,7 +286,7 @@ const columns: ColumnDef<NearbySegment, unknown>[] = [
     id: 'currentSpeed',
     accessorFn: (r) => sortableNumber(r.currentSpeedMph),
     header: ({ column }) => (
-      <DataTableColumnHeader column={column} title='Current speed' />
+      <DataTableColumnHeader column={column} title='Recorded speed' />
     ),
     meta: { className: 'text-end' },
     cell: ({ row }) => (
@@ -310,7 +310,7 @@ const columns: ColumnDef<NearbySegment, unknown>[] = [
   },
   {
     id: 'observed',
-    header: 'Live observed',
+    header: 'Traffic observed',
     cell: ({ row }) => {
       const age = minutesAgo(row.original.trafficTimestamp)
       return (

@@ -77,8 +77,8 @@ the same map above their form.
   (Q2) and **Compare directions** (Q5). The tables below the map show the same
   data and work without the map.
 - **Coverage.** Live speeds exist only near the selected monitoring points and
-  past user searches, from observations up to 90 minutes old. The map says
-  this; an empty area doesn't mean free-flowing traffic.
+  past user searches, using the latest available stored observations regardless
+  of age. The map says this; an empty area doesn't mean free-flowing traffic.
 
 **Map provider.** [MapLibre GL JS](https://maplibre.org) (BSD-3-Clause) with
 [OpenFreeMap](https://openfreemap.org) vector tiles (Positron for light,

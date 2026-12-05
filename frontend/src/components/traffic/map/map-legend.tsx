@@ -84,7 +84,7 @@ export function MapLegend({ mode }: { mode: LegendMode }) {
 export function SlowdownClassNote() {
   return (
     <p className='text-xs text-muted-foreground'>
-      Colours use our own classification of slowdown = (1 − current ÷ free-flow
+      Colours use our own classification of slowdown = (1 − recorded ÷ free-flow
       speed) × 100. Below 10% is free flow, 10–30% slow, 30% or more heavy;
       negative values (faster than free-flow) count as free flow. A missing
       speed is shown as unknown, never as zero.
@@ -95,9 +95,10 @@ export function SlowdownClassNote() {
 export function CoverageNote() {
   return (
     <p className='text-xs text-muted-foreground'>
-      Live speeds exist only near our selected monitoring points and past user
-      searches, from observations up to 90 minutes old. Areas without markers
-      are not evidence of free-flowing traffic. Grey points show historical
+      Recorded speeds exist only near previously sampled locations, including
+      scheduled monitoring points and past user searches. Check observation
+      timestamps for data age. Areas without markers are not evidence of
+      free-flowing traffic. Grey points show historical
       segment midpoints; TomTom lines show returned road geometry independently
       of historical matching. Observations may include the API’s 1 km matching
       buffer beyond the search radius.

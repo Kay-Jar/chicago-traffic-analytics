@@ -48,7 +48,7 @@ export const SLOWDOWN_LABELS: Record<SlowdownClass, string> = {
   unknown: 'Speed unknown',
 }
 
-/** Q1: does a segment have a live observation, and a usable speed? */
+/** Q1: does a segment have a stored traffic observation, and a usable speed? */
 export type LiveClass = 'live' | 'matched-no-speed' | 'historical'
 
 export function classifyLive(row: NearbySegment): LiveClass {
@@ -57,8 +57,8 @@ export function classifyLive(row: NearbySegment): LiveClass {
 }
 
 export const LIVE_LABELS: Record<LiveClass, string> = {
-  live: 'Live speed available',
-  'matched-no-speed': 'Live match, speed unknown',
+  live: 'Recorded speed available',
+  'matched-no-speed': 'Traffic match, speed unknown',
   historical: 'Historical count only',
 }
 
@@ -73,7 +73,7 @@ type MarkerStyle = {
   hollow: boolean
 }
 
-/** Status steps for slowdown, series blue for live data, neutral grey otherwise. */
+/** Status steps for slowdown, series blue for recorded traffic data, neutral grey otherwise. */
 export function markerStyles(theme: 'light' | 'dark') {
   const surface = theme === 'dark' ? '#0f172a' : '#ffffff'
   const neutral = theme === 'dark' ? '#94a3b8' : '#64748b'
@@ -260,8 +260,8 @@ export function observationFeatures(
     if (
       typeof row._id !== 'string' ||
       time === undefined ||
-      time > now ||
-      now - time > 90 * 60_000
+      time > now
+      //now - time > 90 * 60_000 // old implementation
     )
       continue
     const key = JSON.stringify(row.coordinates?.coordinates ?? row._id)

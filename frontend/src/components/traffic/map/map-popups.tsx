@@ -147,7 +147,7 @@ export function SegmentPopup({ feature }: { feature: MapResultFeature }) {
           . Historical matching is not required to display this observation.
         </p>
         <dl className='grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs'>
-          <Row label='Current speed'>
+          <Row label='Recorded speed'>
             <Speed value={row.currentSpeed} missing='Not reported' />
           </Row>
           <Row label='Free-flow speed'>
@@ -192,20 +192,20 @@ export function SegmentPopup({ feature }: { feature: MapResultFeature }) {
             </span>
           </Row>
         )}
-        <Row label='Current speed'>
+        <Row label='Recorded speed'>
           <Speed
             value={row.currentSpeedMph}
-            missing={assoc ? 'Not reported' : 'No live observation'}
+            missing={assoc ? 'Not reported' : 'No stored observation'}
           />
         </Row>
         <Row label='Free-flow speed'>
           <Speed
             value={row.freeFlowSpeedMph}
-            missing={assoc ? 'Not reported' : 'No live observation'}
+            missing={assoc ? 'Not reported' : 'No stored observation'}
           />
         </Row>
         {assoc && (
-          <Row label='Live observed'>
+          <Row label='Traffic observed'>
             <Observed value={row.trafficTimestamp} />
           </Row>
         )}
@@ -231,7 +231,7 @@ export function SegmentPopup({ feature }: { feature: MapResultFeature }) {
               </span>
             ) : (
               <span className='text-muted-foreground italic'>
-                No recent station
+                No matching weather observation
               </span>
             )}
           </Row>

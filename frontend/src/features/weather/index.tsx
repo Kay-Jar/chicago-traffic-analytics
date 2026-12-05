@@ -129,9 +129,9 @@ export function WeatherConditions() {
 
   return (
     <PageShell
-      eyebrow='Q6 · Live + weather'
-      title='Weather and traffic slowdowns'
-      description='Segments ranked by current slowdown — the reduction of live speed relative to free-flow speed — with the nearest recent weather observation.'
+    eyebrow='Q6 · Recorded traffic + weather'
+    title='Weather and traffic slowdowns'
+    description='Segments ranked by recorded slowdown relative to free-flow speed, with weather near the time of the traffic observation.'  
     >
       <WeatherMap
         form={form}
@@ -166,7 +166,7 @@ export function WeatherConditions() {
         idle={params === null}
         idleMessage='Click the map or enter coordinates, then run the query.'
         isEmpty={(data) => data.results.length === 0}
-        emptyMessage='No historical segment has an associated recent live speed in this radius. Standalone TomTom observations, when available, are shown separately.'
+        emptyMessage='No historical segment has an associated recorded speed in this radius. Standalone TomTom observations, when available, are shown separately.'
       >
         {(data) => <WeatherResults data={data} />}
       </QueryStatus>
@@ -236,19 +236,19 @@ export function WeatherResults({ data }: { data: WeatherConditionsResponse }) {
           hint={`${formatMeters(data.radiusMeters)} radius`}
         />
         <StatTile
-          label='Live observations used'
+          label='Traffic observations used'
           value={formatInteger(data.trafficObservationsConsidered)}
           hint={`${formatInteger(data.unresolvedTrafficObservations)} unmatched`}
         />
         <StatTile
           label='As of'
           value={formatDateTime(data.asOf)}
-          hint={`Traffic ≤ ${data.trafficMaxAgeMinutes} min old; weather ≤ ${data.weatherMaxAgeMinutes} min, within ${formatMeters(data.weatherRadiusMeters)}`}
+          hint={`Latest stored traffic; weather within ${data.weatherMaxAgeMinutes} min before traffic, within ${formatMeters(data.weatherRadiusMeters)}`}
         />
       </div>
 
       <Disclaimer>
-        Slowdown = (1 − current speed ÷ free-flow speed) × 100; negative values
+        Slowdown = (1 − recorded speed ÷ free-flow speed) × 100; negative values
         mean traffic is faster than free-flow. Road associations are approximate
         and several historical segments may share one TomTom observation.
         Historical vehicles/day values are reported averages, not current
@@ -324,7 +324,7 @@ function SlowdownChart({ rows }: { rows: WeatherConditionSegment[] }) {
                       color: 'var(--viz-series)',
                     },
                     {
-                      label: 'current speed',
+                      label: 'recorded speed',
                       value: formatMph(row.currentSpeedMph),
                     },
                     {
@@ -366,7 +366,7 @@ function WeatherCell({ weather }: { weather: WeatherObservation | null }) {
   if (!weather) {
     return (
       <span className='flex items-center gap-1 text-xs text-muted-foreground'>
-        <CloudOff className='size-3.5' /> No recent station
+        <CloudOff className='size-3.5' /> No matching weather observation
       </span>
     )
   }
@@ -448,7 +448,7 @@ const columns: ColumnDef<WeatherConditionSegment, unknown>[] = [
   },
   {
     id: 'speeds',
-    header: 'Current / free-flow',
+    header: 'Recorded / free-flow',
     meta: { className: 'text-end' },
     cell: ({ row }) => (
       <span className='tabular-nums'>
@@ -460,7 +460,7 @@ const columns: ColumnDef<WeatherConditionSegment, unknown>[] = [
   },
   {
     id: 'observed',
-    header: 'Live observed',
+    header: 'Traffic observed',
     cell: ({ row }) => {
       const age = minutesAgo(row.original.trafficTimestamp)
       return (

@@ -48,7 +48,7 @@ export type NearbyResponse = {
   longitude: number
   radiusMiles: number
   asOf: EJsonDate
-  trafficMaxAgeMinutes: number
+  trafficMaxAgeMinutes: number | null // needed null for new implementation 
   nearbySegmentCount: number
   trafficObservationsConsidered: number
   unresolvedTrafficObservations: number
@@ -164,7 +164,7 @@ export type WeatherConditionsResponse = {
   trafficObservations?: TrafficObservation[]
   asOf: EJsonDate
   radiusMeters: number
-  trafficMaxAgeMinutes: number
+  trafficMaxAgeMinutes: number | null // needed for new implementaion
   weatherMaxAgeMinutes: number
   weatherRadiusMeters: number
   nearbyHistoricalSegments: number
