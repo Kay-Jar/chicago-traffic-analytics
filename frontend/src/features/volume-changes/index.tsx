@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
 import { type ColumnDef } from '@tanstack/react-table'
-import { TrendingDown, TrendingUp } from 'lucide-react'
+import { MapPinOff, TrendingDown, TrendingUp } from 'lucide-react'
 import {
   Bar,
   BarChart,
@@ -14,7 +14,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { toNumber } from '@/lib/api/ejson'
+import { parseEJsonDate, toNumber } from '@/lib/api/ejson'
 import { volumeChangesQuery } from '@/lib/api/endpoints'
 import { type VolumeChange, type VolumeChangesResponse } from '@/lib/api/types'
 import { DEFAULTS } from '@/lib/defaults'
@@ -24,8 +24,12 @@ import {
   formatPercent,
   formatVolume,
 } from '@/lib/format'
+import { type DateRange } from '@/lib/links'
+import { QUERY_NAMES } from '@/lib/query-names'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   Disclaimer,
+  LocateCell,
   SectionCard,
   SegmentActions,
   SegmentLabel,
@@ -39,6 +43,20 @@ import {
 } from '@/components/traffic/chart-parts'
 import { TrafficTable } from '@/components/traffic/data-table'
 import { Field, QueryForm } from '@/components/traffic/form-fields'
+import {
+  type MapResultFeature,
+  changeFeatures,
+  withSegmentExtents,
+} from '@/components/traffic/map/map-data'
+import { SegmentPopup } from '@/components/traffic/map/map-popups'
+import {
+  MapSelectionContext,
+  activeRowFor,
+  useMapSelection,
+  useSelectionState,
+} from '@/components/traffic/map/map-selection'
+import { QueryMapCard } from '@/components/traffic/map/query-map-card'
+import { TrafficMap } from '@/components/traffic/map/traffic-map'
 import { PageShell } from '@/components/traffic/page-shell'
 import { EmptyCard, QueryStatus } from '@/components/traffic/query-status'
 import {
@@ -126,8 +144,8 @@ export function VolumeChanges() {
 
   return (
     <PageShell
-      eyebrow='Q4 · Historical'
-      title='Traffic volume changes'
+      eyebrow={`${QUERY_NAMES.q4.id} · Historical`}
+      title={QUERY_NAMES.q4.name}
       description='Compare each segment’s average reported daily volume between two periods and list the largest percentage increases and decreases.'
     >
       <QueryForm
@@ -164,11 +182,16 @@ export function VolumeChanges() {
 }
 
 function VolumeResults({ data }: { data: VolumeChangesResponse }) {
+  // Trends links cover both compared periods (start of 1 to end of 2).
+  const range = useMemo(() => comparisonRange(data), [data])
+  const columns = useMemo(() => volumeColumns(range), [range])
+  const features = useMemo(() => changeFeatures(data, range), [data, range])
+  const selection = useSelectionState(features)
   const p1 = formatExclusiveRange(data.period1.start, data.period1.endExclusive)
   const p2 = formatExclusiveRange(data.period2.start, data.period2.endExclusive)
 
   return (
-    <>
+    <MapSelectionContext.Provider value={selection}>
       <div className='grid gap-4 sm:grid-cols-3'>
         <StatTile
           label='Comparable segments'
@@ -185,6 +208,8 @@ function VolumeResults({ data }: { data: VolumeChangesResponse }) {
         missing from either period are excluded, not treated as zero.
       </Disclaimer>
 
+      <ChangeMap data={data} features={features} />
+
       <SectionCard
         title='Largest changes'
         description='Percent change in average daily volume, period 2 vs period 1.'
@@ -199,6 +224,7 @@ function VolumeResults({ data }: { data: VolumeChangesResponse }) {
             columns={columns}
             caption='Largest volume increases'
             getRowId={(r) => String(r.segmentID)}
+            activeRowId={activeRowFor(selection, 'change')}
           />
         ) : (
           <EmptyCard icon={<TrendingUp />}>No segment increased.</EmptyCard>
@@ -212,16 +238,73 @@ function VolumeResults({ data }: { data: VolumeChangesResponse }) {
             columns={columns}
             caption='Largest volume decreases'
             getRowId={(r) => String(r.segmentID)}
+            activeRowId={activeRowFor(selection, 'change')}
           />
         ) : (
           <EmptyCard icon={<TrendingDown />}>No segment decreased.</EmptyCard>
         )}
       </SectionCard>
-    </>
+    </MapSelectionContext.Provider>
+  )
+}
+
+/**
+ * Midpoints of the listed segments, red for increases and blue for
+ * decreases (the chart's colours), when the API returns coordinates.
+ */
+function ChangeMap({
+  data,
+  features,
+}: {
+  data: VolumeChangesResponse
+  features: MapResultFeature[]
+}) {
+  const selection = useMapSelection()
+  const mapFeatures = useMemo(() => withSegmentExtents(features), [features])
+  const listed = data.largestIncreases.length + data.largestDecreases.length
+  if (features.length === 0) {
+    return (
+      <Alert>
+        <MapPinOff />
+        <AlertTitle>No map for these changes</AlertTitle>
+        <AlertDescription>
+          This API version returns no coordinates for volume-change segments, so
+          they are shown in the chart and tables only.
+        </AlertDescription>
+      </Alert>
+    )
+  }
+  return (
+    <QueryMapCard
+      title='Where volumes changed'
+      legend='changes'
+      extents={mapFeatures.some((f) => f.approximate)}
+      footer={
+        <p className='text-xs text-muted-foreground'>
+          {features.length} of {listed} listed segments have a stored midpoint.
+          Select a marker to see its change, or use Map in the tables. Dashed
+          lines join reported start and end points and are approximate, not road
+          paths.
+        </p>
+      }
+    >
+      <TrafficMap
+        label='Map of segments with the largest volume increases and decreases'
+        selected={null}
+        radiusMeters={null}
+        features={mapFeatures}
+        renderPopup={(f) => <SegmentPopup feature={f} />}
+        fitFeaturesKey={JSON.stringify([data.period1, data.period2, listed])}
+        activeFeatureId={selection?.activeId}
+        onFeatureSelect={selection?.select}
+        className='sm:h-[420px] lg:h-[460px]'
+      />
+    </QueryMapCard>
   )
 }
 
 function ChangeChart({ data }: { data: VolumeChangesResponse }) {
+  const selection = useMapSelection()
   const rows = [...data.largestIncreases, ...data.largestDecreases]
     .map((r) => ({
       ...r,
@@ -293,12 +376,25 @@ function ChangeChart({ data }: { data: VolumeChangesResponse }) {
                         label: 'period 2 vehicles/day',
                         value: formatVolume(row.average2),
                       },
+                      {
+                        label: 'records (period 1 / 2)',
+                        value: `${formatInteger(row.records1)} / ${formatInteger(row.records2)}`,
+                      },
                     ]}
                   />
                 )
               }}
             />
-            <Bar dataKey='value' maxBarSize={20} isAnimationActive={false}>
+            <Bar
+              dataKey='value'
+              maxBarSize={20}
+              isAnimationActive={false}
+              onClick={(entry: { payload?: { segmentID?: number } }) => {
+                const id = `change-${entry.payload?.segmentID}`
+                if (selection?.locatable.has(id)) selection.select(id)
+              }}
+              cursor={selection?.locatable.size ? 'pointer' : undefined}
+            >
               {rows.map((r) => (
                 <Cell
                   key={r.segmentID}
@@ -327,7 +423,27 @@ const num = (value: unknown, format: (v: unknown) => string) => (
   </span>
 )
 
-const columns: ColumnDef<VolumeChange, unknown>[] = [
+function isoDay(value: unknown): string | undefined {
+  const date = parseEJsonDate(value)
+  return date ? date.toISOString().slice(0, 10) : undefined
+}
+
+function comparisonRange(data: VolumeChangesResponse): DateRange | undefined {
+  const starts = [isoDay(data.period1.start), isoDay(data.period2.start)]
+  const ends = [
+    isoDay(data.period1.endExclusive),
+    isoDay(data.period2.endExclusive),
+  ]
+  if (starts.some((s) => !s) || ends.some((e) => !e)) return undefined
+  const startDate = [...(starts as string[])].sort()[0]
+  const sortedEnds = [...(ends as string[])].sort()
+  const endDate = sortedEnds[sortedEnds.length - 1]
+  return { startDate, endDate }
+}
+
+const volumeColumns = (
+  range: DateRange | undefined
+): ColumnDef<VolumeChange, unknown>[] => [
   {
     accessorKey: 'segmentID',
     header: 'Segment',
@@ -356,28 +472,33 @@ const columns: ColumnDef<VolumeChange, unknown>[] = [
     id: 'change',
     header: 'Change',
     meta: { className: 'text-end font-medium' },
-    cell: ({ row }) =>
-      num(row.original.percentageChange, (v) => formatPercent(v, true)),
-  },
-  {
-    id: 'records',
-    header: 'Records (P1 / P2)',
-    meta: { className: 'text-end' },
     cell: ({ row }) => (
-      <span className='text-xs tabular-nums'>
-        <Val>{formatInteger(row.original.records1)}</Val> /{' '}
-        <Val>{formatInteger(row.original.records2)}</Val>
-      </span>
+      <div className='flex flex-col items-end'>
+        {num(row.original.percentageChange, (v) => formatPercent(v, true))}
+        <span className='text-xs font-normal text-muted-foreground tabular-nums'>
+          from {formatInteger(row.original.records1)} /{' '}
+          {formatInteger(row.original.records2)} records
+        </span>
+      </div>
     ),
   },
   {
     id: 'actions',
     header: () => <span className='sr-only'>Actions</span>,
     cell: ({ row }) => (
-      <SegmentActions
-        segmentID={row.original.segmentID}
-        roadname={row.original.roadname}
-      />
+      <div className='flex gap-1'>
+        <LocateCell
+          featureId={`change-${row.original.segmentID}`}
+          label={`segment ${row.original.segmentID}`}
+        />
+        <SegmentActions
+          segmentID={row.original.segmentID}
+          roadname={row.original.roadname}
+          direction={row.original.direction}
+          coordinates={row.original.coordinates}
+          range={range}
+        />
+      </div>
     ),
   },
 ]

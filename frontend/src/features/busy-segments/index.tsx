@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
 import { type ColumnDef } from '@tanstack/react-table'
@@ -13,12 +13,15 @@ import {
   YAxis,
 } from 'recharts'
 import { toNumber } from '@/lib/api/ejson'
-import { busySegmentsQuery } from '@/lib/api/endpoints'
+import { type BusySegmentsParams, busySegmentsQuery } from '@/lib/api/endpoints'
 import { type BusySegment } from '@/lib/api/types'
 import { DEFAULTS } from '@/lib/defaults'
 import { formatExclusiveRange, formatVolume } from '@/lib/format'
+import { type DateRange } from '@/lib/links'
+import { QUERY_NAMES } from '@/lib/query-names'
 import {
   Disclaimer,
+  LocateCell,
   SectionCard,
   SegmentActions,
   SegmentLabel,
@@ -26,49 +29,51 @@ import {
 } from '@/components/traffic/cells'
 import { ChartFrame, ChartTooltipBox } from '@/components/traffic/chart-parts'
 import { TrafficTable } from '@/components/traffic/data-table'
+import { QueryForm } from '@/components/traffic/form-fields'
 import {
-  Field,
-  PresetLocationSelect,
-  QueryForm,
-} from '@/components/traffic/form-fields'
+  type MapResultFeature,
+  busyFeatures,
+  withSegmentExtents,
+} from '@/components/traffic/map/map-data'
+import { SegmentPopup } from '@/components/traffic/map/map-popups'
+import {
+  MapSelectionContext,
+  activeRowFor,
+  useMapSelection,
+  useSelectionState,
+} from '@/components/traffic/map/map-selection'
+import { QueryMapCard } from '@/components/traffic/map/query-map-card'
+import { TrafficMap } from '@/components/traffic/map/traffic-map'
 import { PageShell } from '@/components/traffic/page-shell'
+import { BusyFields } from '@/components/traffic/query-form-fields'
+import {
+  type BusyFormValues,
+  formLocation,
+  initialBusyForm,
+  milesToMeters,
+  validateBusyForm,
+} from '@/components/traffic/query-forms'
 import { QueryStatus } from '@/components/traffic/query-status'
 import {
   type FieldErrors,
-  hasErrors,
-  parseNumber,
-  validateChicagoPoint,
-  validateDateRange,
   axisProps,
   gridProps,
 } from '@/components/traffic/utils'
 
 const route = getRouteApi('/_app/busy-segments')
 
-type FormKey =
-  | 'latitude'
-  | 'longitude'
-  | 'radiusMiles'
-  | 'startDate'
-  | 'endDate'
-
 type RankedSegment = BusySegment & { rank: number }
 
 export function BusySegments() {
   const search = route.useSearch()
   const navigate = route.useNavigate()
-  const d = DEFAULTS.busy
 
-  const [form, setForm] = useState({
-    latitude: String(search.latitude ?? d.latitude),
-    longitude: String(search.longitude ?? d.longitude),
-    radiusMiles: String(search.radiusMiles ?? d.radiusMiles),
-    startDate: search.startDate ?? d.startDate,
-    endDate: search.endDate ?? d.endDate,
-  })
-  const [errors, setErrors] = useState<FieldErrors<FormKey>>({})
+  const [form, setForm] = useState<BusyFormValues>(() =>
+    initialBusyForm(search)
+  )
+  const [errors, setErrors] = useState<FieldErrors<keyof BusyFormValues>>({})
 
-  const params =
+  const params: BusySegmentsParams | null =
     search.latitude !== undefined &&
     search.longitude !== undefined &&
     search.radiusMiles !== undefined &&
@@ -84,124 +89,156 @@ export function BusySegments() {
       : null
 
   const query = useQuery({
-    ...busySegmentsQuery(params ?? d),
+    ...busySegmentsQuery(params ?? DEFAULTS.busy),
     enabled: params !== null,
   })
 
+  const data = params ? query.data : undefined
+  const { startDate, endDate } = search
+  const baseFeatures = useMemo(
+    () =>
+      data && startDate && endDate
+        ? busyFeatures(data, { startDate, endDate })
+        : [],
+    [data, startDate, endDate]
+  )
+  const selection = useSelectionState(baseFeatures)
+
   const submit = () => {
-    const next: FieldErrors<FormKey> = {
-      ...validateChicagoPoint(form.latitude, form.longitude, true),
-    }
-    const range = validateDateRange(form.startDate, form.endDate)
-    next.startDate = range.start
-    next.endDate = range.end
-    const radius = parseNumber(form.radiusMiles)
-    if (radius === null || radius <= 0 || radius > 50)
-      next.radiusMiles = 'Radius must be greater than 0 and at most 50 miles.'
-    setErrors(next)
-    if (hasErrors(next)) return
-    navigate({
-      search: {
-        latitude: Number(form.latitude),
-        longitude: Number(form.longitude),
-        radiusMiles: radius!,
-        startDate: form.startDate,
-        endDate: form.endDate,
-      },
-    })
+    const result = validateBusyForm(form)
+    setErrors(result.errors)
+    if (result.params) navigate({ search: result.params })
   }
 
   return (
     <PageShell
-      eyebrow='Q3 · Historical'
-      title='Busiest road segments'
+      eyebrow={`${QUERY_NAMES.q3.id} · Historical`}
+      title={QUERY_NAMES.q3.name}
       description='The ten segments with the highest average reported daily volume within a radius and date range.'
     >
-      <QueryForm onSubmit={submit} busy={query.isFetching}>
-        <PresetLocationSelect
-          onSelect={(lat, lon) =>
+      <MapSelectionContext.Provider value={selection}>
+        <BusyAreaMap
+          form={form}
+          features={baseFeatures}
+          hasResults={Boolean(data?.length)}
+          onSelectLocation={(loc) =>
             setForm((f) => ({
               ...f,
-              latitude: String(lat),
-              longitude: String(lon),
+              latitude: String(loc.latitude),
+              longitude: String(loc.longitude),
             }))
           }
+          fitKey={params ? JSON.stringify(params) : null}
         />
-        <Field
-          id='busy-lat'
-          label='Latitude'
-          inputMode='decimal'
-          value={form.latitude}
-          error={errors.latitude}
-          onChange={(e) => setForm({ ...form, latitude: e.target.value })}
-        />
-        <Field
-          id='busy-lon'
-          label='Longitude'
-          inputMode='decimal'
-          value={form.longitude}
-          error={errors.longitude}
-          onChange={(e) => setForm({ ...form, longitude: e.target.value })}
-        />
-        <Field
-          id='busy-radius'
-          label='Radius (miles)'
-          inputMode='decimal'
-          value={form.radiusMiles}
-          error={errors.radiusMiles}
-          hint='Up to 50.'
-          onChange={(e) => setForm({ ...form, radiusMiles: e.target.value })}
-        />
-        <Field
-          id='busy-start'
-          label='Start date'
-          type='date'
-          value={form.startDate}
-          error={errors.startDate}
-          onChange={(e) => setForm({ ...form, startDate: e.target.value })}
-        />
-        <Field
-          id='busy-end'
-          label='End date (exclusive)'
-          type='date'
-          value={form.endDate}
-          error={errors.endDate}
-          hint='This day is not included.'
-          onChange={(e) => setForm({ ...form, endDate: e.target.value })}
-        />
-      </QueryForm>
 
-      <QueryStatus
-        query={query}
-        idle={params === null}
-        isEmpty={(data) => data.length === 0}
-        emptyMessage='No segments with reported volume were found for this area and date range. Make sure the range overlaps Sep 23 – Oct 28, 2026.'
-      >
-        {(data) => (
-          <BusyResults
-            rows={data.map((s, i) => ({ ...s, rank: i + 1 }))}
-            period={
-              params
-                ? formatExclusiveRange(
-                    `${params.startDate}T00:00:00Z`,
-                    `${params.endDate}T00:00:00Z`
-                  )
-                : ''
-            }
+        <QueryForm onSubmit={submit} busy={query.isFetching}>
+          <BusyFields
+            idPrefix='busy'
+            values={form}
+            errors={errors}
+            onChange={setForm}
           />
-        )}
-      </QueryStatus>
+        </QueryForm>
+
+        <QueryStatus
+          query={query}
+          idle={params === null}
+          idleMessage='Click the map or enter coordinates, then run the query.'
+          isEmpty={(data) => data.length === 0}
+          emptyMessage='No segments with reported volume were found for this area and date range. Make sure the range overlaps Sep 23 – Oct 28, 2026.'
+        >
+          {(data) => <BusySegmentsResults data={data} params={params!} />}
+        </QueryStatus>
+      </MapSelectionContext.Provider>
     </PageShell>
+  )
+}
+
+/**
+ * Q3 responses contain no coordinates, so the map only shows the search area.
+ * Results stay in the ranked chart and table; no positions are invented.
+ */
+function BusyAreaMap({
+  form,
+  onSelectLocation,
+  fitKey,
+  features,
+  hasResults,
+}: {
+  form: BusyFormValues
+  onSelectLocation: (loc: { latitude: number; longitude: number }) => void
+  fitKey: string | null
+  features: MapResultFeature[]
+  hasResults: boolean
+}) {
+  const selection = useMapSelection()
+  const selected = useMemo(() => formLocation(form), [form])
+  const mapFeatures = useMemo(() => withSegmentExtents(features), [features])
+  const plotted = features.length > 0
+  return (
+    <QueryMapCard
+      legend={plotted ? 'busy' : 'area'}
+      extents={mapFeatures.some((f) => f.approximate)}
+      footer={
+        plotted ? (
+          <p className='text-xs text-muted-foreground'>
+            Markers are segment midpoints; select one to see its rank, or use
+            Map in the ranking table. Dashed lines join reported start and end
+            points and are approximate, not road paths.
+          </p>
+        ) : undefined
+      }
+    >
+      <TrafficMap
+        label='Map of the busiest-segments search area and ranked segments. Click empty map space to choose a location.'
+        selected={selected}
+        radiusMeters={milesToMeters(form.radiusMiles)}
+        onSelectLocation={onSelectLocation}
+        fitKey={fitKey}
+        features={mapFeatures}
+        renderPopup={(f) => <SegmentPopup feature={f} />}
+        activeFeatureId={selection?.activeId}
+        onFeatureSelect={selection?.select}
+        overlayNote={
+          hasResults && !plotted
+            ? 'This API version returns no coordinates for ranked segments, so they are listed below rather than plotted.'
+            : undefined
+        }
+      />
+    </QueryMapCard>
+  )
+}
+
+export function BusySegmentsResults({
+  data,
+  params,
+}: {
+  data: BusySegment[]
+  params: BusySegmentsParams
+}) {
+  return (
+    <BusyResults
+      rows={data.map((s, i) => ({ ...s, rank: i + 1 }))}
+      period={formatExclusiveRange(
+        `${params.startDate}T00:00:00Z`,
+        `${params.endDate}T00:00:00Z`
+      )}
+      range={{ startDate: params.startDate, endDate: params.endDate }}
+    />
   )
 }
 
 function BusyResults({
   rows,
   period,
+  range,
 }: {
   rows: RankedSegment[]
   period: string
+  range: DateRange
 }) {
+  const selection = useMapSelection()
+  const columns = useMemo(() => busyColumns(range), [range])
   const chartRows = rows.map((r) => ({
     ...r,
     label: `#${r.rank} ${r.roadname ?? 'Unknown'} (${r.segmentID})`,
@@ -266,6 +303,11 @@ function BusyResults({
               />
               <Bar
                 dataKey='value'
+                onClick={(entry: { payload?: { segmentID?: number } }) => {
+                  const id = `busy-${entry.payload?.segmentID}`
+                  if (selection?.locatable.has(id)) selection.select(id)
+                }}
+                cursor={selection?.locatable.size ? 'pointer' : undefined}
                 fill='var(--viz-series)'
                 radius={[0, 4, 4, 0]}
                 maxBarSize={28}
@@ -289,13 +331,15 @@ function BusyResults({
           columns={columns}
           caption='Busiest segments ranking'
           getRowId={(r) => String(r.segmentID)}
+          activeRowId={activeRowFor(selection, 'busy')}
         />
       </SectionCard>
     </>
   )
 }
 
-const columns: ColumnDef<RankedSegment, unknown>[] = [
+/** Columns; drill-down links keep this query's date range. */
+const busyColumns = (range: DateRange): ColumnDef<RankedSegment, unknown>[] => [
   {
     accessorKey: 'rank',
     header: 'Rank',
@@ -327,10 +371,19 @@ const columns: ColumnDef<RankedSegment, unknown>[] = [
     id: 'actions',
     header: () => <span className='sr-only'>Actions</span>,
     cell: ({ row }) => (
-      <SegmentActions
-        segmentID={row.original.segmentID}
-        roadname={row.original.roadname}
-      />
+      <div className='flex gap-1'>
+        <LocateCell
+          featureId={`busy-${row.original.segmentID}`}
+          label={`rank ${row.original.rank}, segment ${row.original.segmentID}`}
+        />
+        <SegmentActions
+          segmentID={row.original.segmentID}
+          roadname={row.original.roadname}
+          direction={row.original.direction}
+          coordinates={row.original.coordinates}
+          range={range}
+        />
+      </div>
     ),
   },
 ]

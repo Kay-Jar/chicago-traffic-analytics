@@ -1,5 +1,6 @@
-import { Play } from 'lucide-react'
+import { History, Play } from 'lucide-react'
 import { PRESET_LOCATIONS } from '@/lib/defaults'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -49,36 +50,56 @@ export function QueryForm({
   submitLabel = 'Run query',
   busy,
   footer,
+  layout = 'wide',
+  bare = false,
 }: {
   onSubmit: () => void
   children: React.ReactNode
   submitLabel?: string
   busy?: boolean
   footer?: React.ReactNode
+  /** 'narrow' uses at most two columns, for side panels. */
+  layout?: 'wide' | 'narrow'
+  /** Render without the surrounding card. */
+  bare?: boolean
 }) {
+  const form = (
+    <form
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault()
+        const element = event.currentTarget
+        onSubmit()
+        // After React renders the new errors, move focus to the first
+        // invalid field so keyboard and screen-reader users land on it.
+        requestAnimationFrame(() => {
+          element.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+        })
+      }}
+      className='flex flex-col gap-4'
+    >
+      <div
+        className={
+          layout === 'wide'
+            ? 'grid gap-4 sm:grid-cols-2 lg:grid-cols-4'
+            : 'grid gap-3 sm:grid-cols-2'
+        }
+      >
+        {children}
+      </div>
+      <div className='flex flex-wrap items-center gap-3'>
+        <Button type='submit' disabled={busy}>
+          <Play />
+          {busy ? 'Running…' : submitLabel}
+        </Button>
+        {footer}
+      </div>
+    </form>
+  )
+  if (bare) return form
   return (
     <Card>
-      <CardContent>
-        <form
-          noValidate
-          onSubmit={(event) => {
-            event.preventDefault()
-            onSubmit()
-          }}
-          className='flex flex-col gap-4'
-        >
-          <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-4'>
-            {children}
-          </div>
-          <div className='flex flex-wrap items-center gap-3'>
-            <Button type='submit' disabled={busy}>
-              <Play />
-              {busy ? 'Running…' : submitLabel}
-            </Button>
-            {footer}
-          </div>
-        </form>
-      </CardContent>
+      <CardContent>{form}</CardContent>
     </Card>
   )
 }
@@ -110,5 +131,23 @@ export function PresetLocationSelect({
       </Select>
       <p className='text-xs text-muted-foreground'>Fills latitude/longitude.</p>
     </div>
+  )
+}
+
+/**
+ * Shown when the latest submission failed validation while results from an
+ * earlier, successful run are still displayed below.
+ */
+export function StaleResultsNotice({ show }: { show: boolean }) {
+  if (!show) return null
+  return (
+    <Alert role='status'>
+      <History />
+      <AlertTitle>Showing results from the last successful query</AlertTitle>
+      <AlertDescription>
+        Your latest changes were not run because some fields are invalid. Fix
+        the highlighted fields and select Run query to update the results.
+      </AlertDescription>
+    </Alert>
   )
 }

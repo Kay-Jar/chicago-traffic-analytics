@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   type ColumnDef,
   type SortingState,
@@ -28,6 +28,11 @@ type TrafficTableProps<T> = {
   /** Page size; tables with <= pageSize rows render without pagination. */
   pageSize?: number
   getRowId?: (row: T, index: number) => string
+  /**
+   * Row to highlight (by getRowId), e.g. the segment selected on the map.
+   * The table jumps to its page and scrolls it into view.
+   */
+  activeRowId?: string | null
 }
 
 export function TrafficTable<T>({
@@ -37,7 +42,9 @@ export function TrafficTable<T>({
   initialSorting = [],
   pageSize = 25,
   getRowId,
+  activeRowId,
 }: TrafficTableProps<T>) {
+  const bodyRef = useRef<HTMLTableSectionElement>(null)
   const [sorting, setSorting] = useState<SortingState>(initialSorting)
   const paginate = data.length > pageSize
 
@@ -56,6 +63,24 @@ export function TrafficTable<T>({
     defaultColumn: { sortUndefined: 'last' },
     getRowId,
   })
+
+  // Show the selected row: switch to its page, then scroll it into view.
+  useEffect(() => {
+    if (!activeRowId) return
+    const sorted = table.getSortedRowModel().rows
+    const index = sorted.findIndex((row) => row.id === activeRowId)
+    if (index < 0) return
+    if (paginate) {
+      const page = Math.floor(index / table.getState().pagination.pageSize)
+      if (page !== table.getState().pagination.pageIndex)
+        table.setPageIndex(page)
+    }
+    requestAnimationFrame(() => {
+      bodyRef.current
+        ?.querySelector(`[data-row-id="${CSS.escape(activeRowId)}"]`)
+        ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    })
+  }, [activeRowId, paginate, table])
 
   return (
     <div className='flex flex-col gap-4'>
@@ -86,9 +111,14 @@ export function TrafficTable<T>({
               </TableRow>
             ))}
           </TableHeader>
-          <TableBody>
+          <TableBody ref={bodyRef}>
             {table.getRowModel().rows.map((row) => (
-              <TableRow key={row.id}>
+              <TableRow
+                key={row.id}
+                data-row-id={row.id}
+                data-state={row.id === activeRowId ? 'selected' : undefined}
+                aria-current={row.id === activeRowId ? 'true' : undefined}
+              >
                 {row.getVisibleCells().map((cell) => (
                   <TableCell
                     key={cell.id}

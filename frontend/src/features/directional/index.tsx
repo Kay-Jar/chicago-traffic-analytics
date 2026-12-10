@@ -26,6 +26,7 @@ import {
   formatPercent,
   formatVolume,
 } from '@/lib/format'
+import { QUERY_NAMES } from '@/lib/query-names'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   Disclaimer,
@@ -45,6 +46,7 @@ import {
   axisProps,
   gridProps,
 } from '@/components/traffic/utils'
+import { DirectionProfile } from './direction-profile'
 
 const route = getRouteApi('/_app/directional')
 
@@ -79,8 +81,8 @@ export function DirectionalComparison() {
 
   return (
     <PageShell
-      eyebrow='Q5 · Historical'
-      title='Directional comparison'
+      eyebrow={`${QUERY_NAMES.q5.id} · Historical`}
+      title={QUERY_NAMES.q5.name}
       description='Compare average reported daily volume between opposite directions (NB/SB or EB/WB) along one road.'
     >
       <DirectionalForm
@@ -307,6 +309,8 @@ function DirectionalResults({ data }: { data: DirectionalComparisonResponse }) {
           getRowId={(r) => r.direction}
         />
       </SectionCard>
+
+      <DirectionProfile data={data} />
     </>
   )
 }

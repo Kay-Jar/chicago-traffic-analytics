@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
 import { type ColumnDef } from '@tanstack/react-table'
@@ -15,7 +15,7 @@ import {
   YAxis,
 } from 'recharts'
 import { toNumber } from '@/lib/api/ejson'
-import { weatherQuery } from '@/lib/api/endpoints'
+import { type WeatherParams, weatherQuery } from '@/lib/api/endpoints'
 import {
   type WeatherConditionSegment,
   type WeatherConditionsResponse,
@@ -29,6 +29,7 @@ import {
   formatHumidity,
   formatInteger,
   formatMeters,
+  formatMilesFromMeters,
   formatMph,
   formatPercent,
   formatPrecipitation,
@@ -36,8 +37,11 @@ import {
   formatVisibility,
   formatVolume,
   formatWind,
+  formatRelative,
   minutesAgo,
 } from '@/lib/format'
+import { QUERY_NAMES } from '@/lib/query-names'
+import { useTrafficCollection } from '@/hooks/use-traffic-collection'
 import { Button } from '@/components/ui/button'
 import {
   Popover,
@@ -46,6 +50,7 @@ import {
 } from '@/components/ui/popover'
 import {
   AssociationCell,
+  LocateCell,
   Disclaimer,
   SectionCard,
   SegmentActions,
@@ -56,18 +61,48 @@ import {
 } from '@/components/traffic/cells'
 import { ChartFrame, ChartTooltipBox } from '@/components/traffic/chart-parts'
 import { TrafficTable } from '@/components/traffic/data-table'
+import { QueryForm, StaleResultsNotice } from '@/components/traffic/form-fields'
+import { ObservationAge, SamplingStatus } from '@/components/traffic/freshness'
 import {
-  Field,
-  PresetLocationSelect,
-  QueryForm,
-} from '@/components/traffic/form-fields'
+  SLOWDOWN_LABELS,
+  classifySlowdown,
+  type MapResultFeature,
+  hasSegmentExtents,
+  latestObservations,
+  probeFeatures,
+  weatherFeatures,
+  withSegmentExtents,
+} from '@/components/traffic/map/map-data'
+import {
+  CoverageNote,
+  SlowdownClassNote,
+} from '@/components/traffic/map/map-legend'
+import { SegmentPopup } from '@/components/traffic/map/map-popups'
+import {
+  MapSelectionContext,
+  activeRowFor,
+  useMapSelection,
+  useSelectionState,
+} from '@/components/traffic/map/map-selection'
+import { ObservationList } from '@/components/traffic/map/observation-list'
+import {
+  ObservationPointsToggle,
+  SegmentExtentsToggle,
+} from '@/components/traffic/map/observation-points-toggle'
+import { QueryMapCard } from '@/components/traffic/map/query-map-card'
+import { TrafficMap } from '@/components/traffic/map/traffic-map'
 import { PageShell } from '@/components/traffic/page-shell'
+import { WeatherFields } from '@/components/traffic/query-form-fields'
+import {
+  type WeatherFormValues,
+  formLocation,
+  initialWeatherForm,
+  weatherFormMeters,
+  validateWeatherForm,
+} from '@/components/traffic/query-forms'
 import { QueryStatus } from '@/components/traffic/query-status'
 import {
   type FieldErrors,
-  hasErrors,
-  parseNumber,
-  validateChicagoPoint,
   axisProps,
   gridProps,
   sortableNumber,
@@ -75,22 +110,18 @@ import {
 
 const route = getRouteApi('/_app/weather')
 
-type FormKey = 'latitude' | 'longitude' | 'radiusMeters' | 'limit'
-
 export function WeatherConditions() {
+  const collection = useTrafficCollection()
   const search = route.useSearch()
   const navigate = route.useNavigate()
-  const d = DEFAULTS.weather
 
-  const [form, setForm] = useState({
-    latitude: String(search.latitude ?? d.latitude),
-    longitude: String(search.longitude ?? d.longitude),
-    radiusMeters: String(search.radiusMeters ?? d.radiusMeters),
-    limit: String(search.limit ?? d.limit),
-  })
-  const [errors, setErrors] = useState<FieldErrors<FormKey>>({})
+  const [form, setForm] = useState<WeatherFormValues>(() =>
+    initialWeatherForm(search)
+  )
+  const [errors, setErrors] = useState<FieldErrors<keyof WeatherFormValues>>({})
+  const [failed, setFailed] = useState(false)
 
-  const params =
+  const params: WeatherParams | null =
     search.latitude !== undefined &&
     search.longitude !== undefined &&
     search.radiusMeters !== undefined &&
@@ -104,97 +135,163 @@ export function WeatherConditions() {
       : null
 
   const query = useQuery({
-    ...weatherQuery(params ?? d),
+    ...weatherQuery(params ?? DEFAULTS.weather),
     enabled: params !== null,
   })
 
+  const data = params ? query.data : undefined
+  const baseFeatures = useMemo(
+    () => (data ? weatherFeatures(data) : []),
+    [data]
+  )
+  const selection = useSelectionState(baseFeatures)
+
   const submit = () => {
-    const next: FieldErrors<FormKey> = {
-      ...validateChicagoPoint(form.latitude, form.longitude, false),
+    const result = validateWeatherForm(form)
+    setErrors(result.errors)
+    setFailed(!result.params)
+    if (result.params) {
+      const submitted = result.params
+      void collection.run(submitted, () => navigate({ search: submitted }))
     }
-    const radius = parseNumber(form.radiusMeters)
-    if (radius === null || radius < 1 || radius > 50000)
-      next.radiusMeters = 'Radius must be between 1 and 50,000 meters.'
-    const limit = Number(form.limit)
-    if (!Number.isInteger(limit) || limit < 1 || limit > 100)
-      next.limit = 'Enter a whole number from 1 to 100.'
-    setErrors(next)
-    if (hasErrors(next)) return
-    navigate({
-      search: {
-        latitude: Number(form.latitude),
-        longitude: Number(form.longitude),
-        radiusMeters: radius!,
-        limit,
-      },
-    })
   }
 
   return (
     <PageShell
-      eyebrow='Q6 · Live + weather'
-      title='Weather and traffic slowdowns'
-      description='Segments ranked by current slowdown — the reduction of live speed relative to free-flow speed — with the nearest recent weather observation.'
+      eyebrow={`${QUERY_NAMES.q6.id} · Recorded traffic + weather`}
+      title={QUERY_NAMES.q6.name}
+      description='Segments ranked by recorded slowdown relative to free-flow speed, with weather near the time of the traffic observation.'
     >
-      <QueryForm onSubmit={submit} busy={query.isFetching}>
-        <PresetLocationSelect
-          onSelect={(lat, lon) =>
+      <MapSelectionContext.Provider value={selection}>
+        <WeatherMap
+          form={form}
+          onSelectLocation={(loc) =>
             setForm((f) => ({
               ...f,
-              latitude: String(lat),
-              longitude: String(lon),
+              latitude: String(loc.latitude),
+              longitude: String(loc.longitude),
             }))
           }
+          data={data}
+          baseFeatures={baseFeatures}
+          fitKey={params ? JSON.stringify(params) : null}
         />
-        <Field
-          id='wx-lat'
-          label='Latitude'
-          inputMode='decimal'
-          value={form.latitude}
-          error={errors.latitude}
-          onChange={(e) => setForm({ ...form, latitude: e.target.value })}
-        />
-        <Field
-          id='wx-lon'
-          label='Longitude'
-          inputMode='decimal'
-          value={form.longitude}
-          error={errors.longitude}
-          onChange={(e) => setForm({ ...form, longitude: e.target.value })}
-        />
-        <Field
-          id='wx-radius'
-          label='Radius (meters)'
-          inputMode='numeric'
-          value={form.radiusMeters}
-          error={errors.radiusMeters}
-          hint='1 to 50,000.'
-          onChange={(e) => setForm({ ...form, radiusMeters: e.target.value })}
-        />
-        <Field
-          id='wx-limit'
-          label='Max results'
-          inputMode='numeric'
-          value={form.limit}
-          error={errors.limit}
-          hint='1 to 100.'
-          onChange={(e) => setForm({ ...form, limit: e.target.value })}
-        />
-      </QueryForm>
 
-      <QueryStatus
-        query={query}
-        idle={params === null}
-        isEmpty={(data) => data.results.length === 0}
-        emptyMessage='No segment has a recent live speed observation in this radius (observations older than 90 minutes are ignored). Try a larger radius, or check again later.'
-      >
-        {(data) => <WeatherResults data={data} />}
-      </QueryStatus>
+        <QueryForm onSubmit={submit} busy={query.isFetching || collection.busy}>
+          <WeatherFields
+            idPrefix='wx'
+            values={form}
+            errors={errors}
+            onChange={setForm}
+          />
+        </QueryForm>
+
+        <SamplingStatus message={collection.message} busy={collection.busy} />
+        <StaleResultsNotice show={failed && params !== null} />
+
+        <QueryStatus
+          query={query}
+          idle={params === null}
+          idleMessage='Click the map or enter coordinates, then run the query.'
+          isEmpty={(data) => data.results.length === 0}
+          emptyMessage='No historical segment has an associated recorded speed in this radius. Any standalone TomTom observations are listed below.'
+        >
+          {(data) => <WeatherResults data={data} />}
+        </QueryStatus>
+      </MapSelectionContext.Provider>
+
+      <ObservationList data={data} />
     </PageShell>
   )
 }
 
-function WeatherResults({ data }: { data: WeatherConditionsResponse }) {
+/** Map with location picking (form, miles) and Q6 results coloured by slowdown. */
+function WeatherMap({
+  form,
+  onSelectLocation,
+  data,
+  baseFeatures,
+  fitKey,
+}: {
+  form: WeatherFormValues
+  onSelectLocation: (loc: { latitude: number; longitude: number }) => void
+  data: WeatherConditionsResponse | undefined
+  baseFeatures: MapResultFeature[]
+  fitKey: string | null
+}) {
+  const selection = useMapSelection()
+  const [showProbes, setShowProbes] = useState(false)
+  const [showExtents, setShowExtents] = useState(true)
+  const selected = useMemo(() => formLocation(form), [form])
+  const probes = useMemo(
+    () => (data ? probeFeatures(data.trafficObservations, data.asOf) : []),
+    [data]
+  )
+  const extentsAvailable = useMemo(
+    () => hasSegmentExtents(baseFeatures),
+    [baseFeatures]
+  )
+  const features = useMemo(() => {
+    const withExtents =
+      showExtents && extentsAvailable
+        ? withSegmentExtents(baseFeatures)
+        : baseFeatures
+    return showProbes ? [...withExtents, ...probes] : withExtents
+  }, [showExtents, extentsAvailable, baseFeatures, showProbes, probes])
+  return (
+    <QueryMapCard
+      legend='weather'
+      probes={showProbes && probes.length > 0}
+      extents={showExtents && extentsAvailable}
+      toolbar={
+        <div className='flex flex-col gap-2'>
+          <ObservationPointsToggle
+            id='weather-probes'
+            checked={showProbes}
+            onCheckedChange={setShowProbes}
+            count={probes.length}
+          />
+          {data && (
+            <SegmentExtentsToggle
+              id='weather-extents'
+              checked={showExtents}
+              onCheckedChange={setShowExtents}
+              available={extentsAvailable}
+            />
+          )}
+        </div>
+      }
+      footer={
+        <>
+          <SlowdownClassNote />
+          <CoverageNote />
+          {data && data.totalComparableSegments > data.results.length && (
+            <p className='text-xs text-muted-foreground'>
+              The ranked list shows the {data.results.length} worst of{' '}
+              {data.totalComparableSegments} comparable segments (max ranked
+              segments setting).
+            </p>
+          )}
+        </>
+      }
+    >
+      <TrafficMap
+        label='Map of traffic slowdowns. Click to choose a search location.'
+        selected={selected}
+        radiusMeters={weatherFormMeters(form)}
+        onSelectLocation={onSelectLocation}
+        features={features}
+        renderPopup={(f) => <SegmentPopup feature={f} />}
+        fitKey={fitKey}
+        activeFeatureId={selection?.activeId}
+        onFeatureSelect={selection?.select}
+      />
+    </QueryMapCard>
+  )
+}
+
+export function WeatherResults({ data }: { data: WeatherConditionsResponse }) {
+  const selection = useMapSelection()
   return (
     <>
       <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-4'>
@@ -206,22 +303,37 @@ function WeatherResults({ data }: { data: WeatherConditionsResponse }) {
         <StatTile
           label='Historical segments in radius'
           value={formatInteger(data.nearbyHistoricalSegments)}
-          hint={`${formatMeters(data.radiusMeters)} radius`}
+          hint={`${formatMilesFromMeters(data.radiusMeters)} radius`}
         />
         <StatTile
-          label='Live observations used'
+          label='Traffic observations used'
           value={formatInteger(data.trafficObservationsConsidered)}
           hint={`${formatInteger(data.unresolvedTrafficObservations)} unmatched`}
         />
         <StatTile
-          label='As of'
+          label='Query run'
           value={formatDateTime(data.asOf)}
-          hint={`Traffic ≤ ${data.trafficMaxAgeMinutes} min old; weather ≤ ${data.weatherMaxAgeMinutes} min, within ${formatMeters(data.weatherRadiusMeters)}`}
+          hint={`When the API answered. Weather: up to ${data.weatherMaxAgeMinutes} min before each traffic observation, within ${formatMilesFromMeters(data.weatherRadiusMeters)}`}
         />
       </div>
 
+      <ObservationAge
+        primary={{
+          range: data.primaryObservationRange,
+          timestamps: data.results.map((r) => r.trafficTimestamp),
+        }}
+        standalone={{
+          range: data.standaloneObservationRange,
+          timestamps: latestObservations(
+            data.trafficObservations,
+            data.asOf
+          ).map((o) => o.query_timestamp),
+        }}
+        noneMessage='No ranked segment carries an observation time.'
+      />
+
       <Disclaimer>
-        Slowdown = (1 − current speed ÷ free-flow speed) × 100; negative values
+        Slowdown = (1 − recorded speed ÷ free-flow speed) × 100; negative values
         mean traffic is faster than free-flow. Road associations are approximate
         and several historical segments may share one TomTom observation.
         Historical vehicles/day values are reported averages, not current
@@ -241,6 +353,7 @@ function WeatherResults({ data }: { data: WeatherConditionsResponse }) {
           columns={columns}
           caption='Traffic slowdowns with weather'
           getRowId={(r) => String(r.segmentID)}
+          activeRowId={activeRowFor(selection, 'weather')}
         />
       </SectionCard>
     </>
@@ -297,7 +410,7 @@ function SlowdownChart({ rows }: { rows: WeatherConditionSegment[] }) {
                       color: 'var(--viz-series)',
                     },
                     {
-                      label: 'current speed',
+                      label: 'recorded speed',
                       value: formatMph(row.currentSpeedMph),
                     },
                     {
@@ -339,7 +452,7 @@ function WeatherCell({ weather }: { weather: WeatherObservation | null }) {
   if (!weather) {
     return (
       <span className='flex items-center gap-1 text-xs text-muted-foreground'>
-        <CloudOff className='size-3.5' /> No recent station
+        <CloudOff className='size-3.5' /> No matching weather observation
       </span>
     )
   }
@@ -410,11 +523,18 @@ const columns: ColumnDef<WeatherConditionSegment, unknown>[] = [
     accessorFn: (r) => sortableNumber(r.slowdownPercent),
     header: 'Slowdown',
     meta: { className: 'text-end font-medium' },
-    cell: ({ row }) => <Val>{formatPercent(row.original.slowdownPercent)}</Val>,
+    cell: ({ row }) => (
+      <div className='flex flex-col items-end'>
+        <Val>{formatPercent(row.original.slowdownPercent)}</Val>
+        <span className='text-xs font-normal text-muted-foreground'>
+          {SLOWDOWN_LABELS[classifySlowdown(row.original.slowdownPercent)]}
+        </span>
+      </div>
+    ),
   },
   {
     id: 'speeds',
-    header: 'Current / free-flow',
+    header: 'Recorded / free-flow',
     meta: { className: 'text-end' },
     cell: ({ row }) => (
       <span className='tabular-nums'>
@@ -426,7 +546,7 @@ const columns: ColumnDef<WeatherConditionSegment, unknown>[] = [
   },
   {
     id: 'observed',
-    header: 'Live observed',
+    header: 'Traffic observed',
     cell: ({ row }) => {
       const age = minutesAgo(row.original.trafficTimestamp)
       return (
@@ -436,7 +556,9 @@ const columns: ColumnDef<WeatherConditionSegment, unknown>[] = [
             format={formatDateTime}
           />
           {age !== null && (
-            <span className='text-muted-foreground'>{age} min ago</span>
+            <span className='text-muted-foreground'>
+              {formatRelative(row.original.trafficTimestamp)}
+            </span>
           )}
         </div>
       )
@@ -477,10 +599,18 @@ const columns: ColumnDef<WeatherConditionSegment, unknown>[] = [
     id: 'actions',
     header: () => <span className='sr-only'>Actions</span>,
     cell: ({ row }) => (
-      <SegmentActions
-        segmentID={row.original.segmentID}
-        roadname={row.original.roadname}
-      />
+      <div className='flex gap-1'>
+        <LocateCell
+          featureId={`weather-${row.original.segmentID}`}
+          label={`segment ${row.original.segmentID}`}
+        />
+        <SegmentActions
+          segmentID={row.original.segmentID}
+          roadname={row.original.roadname}
+          direction={row.original.direction}
+          coordinates={row.original.coordinates}
+        />
+      </div>
     ),
   },
 ]

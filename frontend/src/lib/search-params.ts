@@ -34,6 +34,14 @@ export type TrendsSearch = {
   segmentID?: number
   startDate?: string
   endDate?: string
+  /**
+   * Optional segment midpoint and label carried from Q1/Q6 (whose responses
+   * include coordinates). Q2's own response has no coordinates.
+   */
+  latitude?: number
+  longitude?: number
+  roadName?: string
+  direction?: string
 }
 
 export type BusySearch = NearbySearch & { startDate?: string; endDate?: string }
@@ -67,11 +75,24 @@ export const parseNearbySearch = (s: Raw): NearbySearch => ({
   radiusMiles: optNumber(s.radiusMiles),
 })
 
-export const parseTrendsSearch = (s: Raw): TrendsSearch => ({
-  segmentID: optInteger(s.segmentID),
-  startDate: optDate(s.startDate),
-  endDate: optDate(s.endDate),
-})
+export const parseTrendsSearch = (s: Raw): TrendsSearch => {
+  const latitude = optNumber(s.latitude)
+  const longitude = optNumber(s.longitude)
+  const validPoint =
+    latitude !== undefined &&
+    longitude !== undefined &&
+    Math.abs(latitude) <= 90 &&
+    Math.abs(longitude) <= 180
+  return {
+    segmentID: optInteger(s.segmentID),
+    startDate: optDate(s.startDate),
+    endDate: optDate(s.endDate),
+    latitude: validPoint ? latitude : undefined,
+    longitude: validPoint ? longitude : undefined,
+    roadName: optString(s.roadName),
+    direction: optString(s.direction),
+  }
+}
 
 export const parseBusySearch = (s: Raw): BusySearch => ({
   ...parseNearbySearch(s),

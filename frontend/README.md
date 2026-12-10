@@ -45,6 +45,50 @@ pages, auth screens and Clerk integration were removed.
   approximate geometry. The **Approximate** popover in each table shows the
   association details.
 
+## Map
+
+The overview page opens with a map workspace. The Q1, Q3 and Q6 pages each have
+the same map above their form.
+
+- **Interaction.** Drag to pan. Zoom with the scroll wheel, a pinch or the +/−
+  buttons. Clicking empty map space sets the selected location: a marker plus a
+  dashed search-radius circle. The location fills the form's latitude and
+  longitude. On the overview, all three tabs share one location. A query runs
+  only when you select **Run query**, never on pan, zoom or a map click.
+- **Units.** The Q1 and Q3 radius is in **miles**, and the Q6 radius is in
+  **meters**. Each field shows the conversion as a hint, and the circle uses
+  that query's own radius.
+- **Q1** plots the returned segment coordinates. Blue means a live speed is
+  available, a hollow blue ring means there's a live match but the speed is
+  unknown, and gray means only a historical count exists.
+- **Q6** colors segments by our own classification of slowdown percentage: free
+  flow below 10%, slow from 10% to under 30%, and heavy at 30% or more. A
+  hollow gray ring means the speed is unknown. The thresholds are in
+  `SLOWDOWN_THRESHOLDS` (`src/components/traffic/map/map-data.ts`) and are
+  printed next to the map.
+- **Q3** responses contain no coordinates, so the map shows only the search
+  area. The ranked chart and table hold the results; no positions are
+  invented.
+- **Markers vs. lines.** The API returns Point midpoints, so the map draws
+  markers. Road lines are drawn only if an endpoint returns real LineString
+  geometry.
+- **Popups** show the road, direction, segment ID, speeds, historical count,
+  timestamps and association details. They link to **View historical trends**
+  (Q2) and **Compare directions** (Q5). The tables below the map show the same
+  data and work without the map.
+- **Coverage.** Live speeds exist only near the selected monitoring points and
+  past user searches, using the latest available stored observations regardless
+  of age. The map says this; an empty area doesn't mean free-flowing traffic.
+
+**Map provider.** [MapLibre GL JS](https://maplibre.org) (BSD-3-Clause) with
+[OpenFreeMap](https://openfreemap.org) vector tiles (Positron for light,
+Dark for dark mode). OpenFreeMap is free, with no API key, registration or
+view limits. Its required attribution, "OpenFreeMap © OpenMapTiles Data from
+OpenStreetMap", comes from the tile style and is always shown. Its terms
+forbid automated bulk tile scraping; the app only loads tiles while someone
+browses the map. No TomTom key is used or exposed in the browser, and the app
+draws no traffic overlay that isn't in an API response.
+
 ## Code layout
 
 ```
@@ -55,6 +99,8 @@ src/lib/api/ejson.ts       Extended JSON and number parsing (null-safe)
 src/lib/format.ts          formatting; null -> "—"
 src/lib/defaults.ts        demo defaults and data range
 src/components/traffic/    shared forms, tables, charts, loading/error/empty states
+src/components/traffic/map/  MapLibre map, marker classification, popups, legend
+src/features/overview/map-workspace.tsx   map workspace for Q1/Q3/Q6
 src/features/<page>/       one folder per page
 src/routes/_app/*.tsx      file routes (routeTree.gen.ts is generated; don't edit it)
 ```
@@ -105,14 +151,13 @@ firebase deploy --only hosting
 
 ### Infrastructure prerequisites (not done by this repo)
 
-1. **API access.** The Cloud Run service currently requires Google
-   authentication, and every request returns `403 Forbidden`. A public site
-   cannot attach Google identity tokens. Even when Firebase Hosting proxies
-   through the rewrite, Cloud Run still has to allow unauthenticated invocation
-   (`roles/run.invoker` for `allUsers`). The project owner has to approve this.
-   Alternatively, put a public gateway in front of the API (API Gateway,
-   or a load balancer with Cloud Armor). This frontend does not change backend
-   or GCP permissions.
+1. **API access.** As of 2026-12-04 the Cloud Run service answers
+   unauthenticated GET requests. The Firebase rewrite needs that (Cloud Run
+   must allow `allUsers` as `roles/run.invoker`). If access is restricted
+   again, a public site cannot attach Google identity tokens. Pages then show
+   an access error, and you would need public access or a gateway (API
+   Gateway, or a load balancer with Cloud Armor). This frontend does not change
+   backend or GCP permissions.
 2. **Same project or region for the rewrite.** The Firebase project has to be
    the GCP project that hosts `chicago-traffic-api`. If the service name or
    region changes, update `firebase.json`.
@@ -120,6 +165,6 @@ firebase deploy --only hosting
    Cloud Run URL instead of using the rewrite, the Flask backend has to send
    `Access-Control-Allow-Origin` for the site's origin. It does not do this
    today.
-4. **Abuse protection.** Once the API is public, consider rate limiting, Cloud
+4. **Abuse protection.** Because the API is public, consider rate limiting, Cloud
    Armor and Cloud Run max-instances, because every query runs MongoDB
    aggregations.

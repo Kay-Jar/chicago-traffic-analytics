@@ -1,8 +1,12 @@
 import { Link } from '@tanstack/react-router'
-import { Compass, Info, LineChart } from 'lucide-react'
+import { Compass, Info, LineChart, MapPin } from 'lucide-react'
 import { type SegmentAssociation } from '@/lib/api/types'
-import { DEFAULTS } from '@/lib/defaults'
 import { MISSING, formatMeters, isoOrNull } from '@/lib/format'
+import {
+  type DateRange,
+  directionalLinkSearch,
+  trendsLinkSearch,
+} from '@/lib/links'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -12,6 +16,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
+import { useMapSelection } from './map/map-selection'
 
 /** Renders a formatted value, styling the missing-value placeholder. */
 export function Val({ children, title }: { children: string; title?: string }) {
@@ -81,7 +86,9 @@ export function AssociationCell({
 }) {
   if (!association) {
     return (
-      <span className='text-xs text-muted-foreground'>No live association</span>
+      <span className='text-xs text-muted-foreground'>
+        No traffic association
+      </span>
     )
   }
   return (
@@ -107,7 +114,7 @@ export function AssociationCell({
           <dd>{association.segmentID}</dd>
         </dl>
         <p className='mt-2 text-xs text-muted-foreground'>
-          Live TomTom speeds are matched to historical segments by geometry.
+          Stored TomTom speeds are matched to historical segments by geometry.
           Several segments may share one observation.
         </p>
       </PopoverContent>
@@ -116,24 +123,36 @@ export function AssociationCell({
 }
 
 /** Links that carry a segment or road into the Q2 / Q5 pages. */
+/**
+ * Links that carry a segment or road into the Q2 / Q5 pages. Pass the
+ * caller's date range and the segment midpoint when the response has them.
+ */
 export function SegmentActions({
   segmentID,
   roadname,
+  direction,
+  coordinates,
+  range,
 }: {
   segmentID: number
   roadname?: string | null
+  direction?: string | null
+  coordinates?: unknown
+  range?: DateRange
 }) {
   return (
     <div className='flex gap-1'>
       <Button asChild variant='ghost' size='sm' className='h-7 px-2 text-xs'>
         <Link
           to='/trends'
-          search={{
+          search={trendsLinkSearch({
             segmentID,
-            startDate: DEFAULTS.trends.startDate,
-            endDate: DEFAULTS.trends.endDate,
-          }}
-          aria-label={`Historical trends for segment ${segmentID}`}
+            range,
+            coordinates,
+            roadname,
+            direction,
+          })}
+          aria-label={`Trends for segment ${segmentID}`}
         >
           <LineChart className='size-3.5' />
           Trends
@@ -143,12 +162,8 @@ export function SegmentActions({
         <Button asChild variant='ghost' size='sm' className='h-7 px-2 text-xs'>
           <Link
             to='/directional'
-            search={{
-              roadName: roadname,
-              startDate: DEFAULTS.directional.startDate,
-              endDate: DEFAULTS.directional.endDate,
-            }}
-            aria-label={`Directional comparison for ${roadname}`}
+            search={directionalLinkSearch(roadname, range)}
+            aria-label={`Directions: compare both directions of ${roadname}`}
           >
             <Compass className='size-3.5' />
             Directions
@@ -213,5 +228,52 @@ export function SectionCard({
       </CardHeader>
       <CardContent>{children}</CardContent>
     </Card>
+  )
+}
+
+/** Selects a result's map feature (highlight, centre, popup). */
+export function LocateButton({
+  label,
+  onLocate,
+  active,
+}: {
+  label: string
+  onLocate: () => void
+  active?: boolean
+}) {
+  return (
+    <Button
+      variant={active ? 'secondary' : 'ghost'}
+      size='sm'
+      className='h-7 px-2 text-xs'
+      onClick={onLocate}
+      aria-pressed={active}
+      aria-label={`Map: show ${label}`}
+    >
+      <MapPin className='size-3.5' />
+      Map
+    </Button>
+  )
+}
+
+/**
+ * "Map" button for a result row; renders nothing when the row has no map
+ * feature (e.g. the API returned no coordinates for it).
+ */
+export function LocateCell({
+  featureId,
+  label,
+}: {
+  featureId: string
+  label: string
+}) {
+  const selection = useMapSelection()
+  if (!selection?.locatable.has(featureId)) return null
+  return (
+    <LocateButton
+      label={label}
+      active={selection.activeId === featureId}
+      onLocate={() => selection.select(featureId)}
+    />
   )
 }

@@ -36,8 +36,8 @@ def trafficWeatherConditions(latitude, longitude, radiusMeters=5000, limit=10, *
 
 
     now = utc(asOf or datetime.now(timezone.utc))
-    trafficCutoff = now-timedelta(minutes=90)
-    weatherMaxAge = timedelta(hours=3)
+    #trafficCutoff = now-timedelta(minutes=90) # like Q1 this is not needed in new implementation
+    weatherMaxAge = timedelta(hours=3) 
     center = [longitude,latitude]
 
     segments = list(db["historic_traffic_observations"].aggregate([ # GET latest historic records for nearby segments
@@ -72,14 +72,24 @@ def trafficWeatherConditions(latitude, longitude, radiusMeters=5000, limit=10, *
     ],maxTimeMS=20000))
 
     if sampleDocuments is None:
-        docs = list(db["current_traffic_observations"].find({
-            "query_timestamp": {"$gte": trafficCutoff, "$lte": now},
-            "coordinates": {
-                "$geoWithin": {
-                    "$centerSphere": [center,((radiusMeters+1000) /6371000)]
-                }
-            },
-        },max_time_ms=20000))
+        docs = list(db["current_traffic_observations"].aggregate([
+            {"$match": { # same reasoning as in query_nearby_traffic
+                "query_timestamp": {"$lte": now},
+                "coordinates": {
+                    "$geoWithin": {
+                        "$centerSphere": [
+                            center, (radiusMeters+1000)/6371000
+                        ]
+                    }
+                },
+            }},
+            {"$sort": {"query_timestamp": -1,"_id": 1}},
+            {"$group": {
+                "_id": "$coordinates.coordinates",
+                "document": {"$first": "$$ROOT"}
+            }},
+            {"$replaceRoot": {"newRoot": "$document"}},
+        ], maxTimeMS=20000,allowDiskUse=True))
     else:
         docs=list(sampleDocuments)
 
@@ -87,7 +97,8 @@ def trafficWeatherConditions(latitude, longitude, radiusMeters=5000, limit=10, *
     latestByPoint = {} # keep fresh docs
     for doc in docs:
         timestamp = utc(doc["query_timestamp"])
-        if not (trafficCutoff <= timestamp <= now):
+        #if not (trafficCutoff <= timestamp <= now): # old implementaion 
+        if timestamp>now:
             continue
 
         point = tuple(doc["coordinates"]["coordinates"])
@@ -177,6 +188,8 @@ def trafficWeatherConditions(latitude, longitude, radiusMeters=5000, limit=10, *
             "fromSegment": historical.get("fromSegment"),
             "toSegment": historical.get("toSegment"),
             "coordinates": historical["coordinates"],
+            "startCoordinates": historical.get("startCoordinates"),
+            "endCoordinates": historical.get("endCoordinates"),
             "vehicleCount": historical.get("vehicleCount"),
             "historicalTimestamp": historical["timestamp"],
             "trafficObservationID": doc["_id"],
@@ -190,18 +203,31 @@ def trafficWeatherConditions(latitude, longitude, radiusMeters=5000, limit=10, *
         })
 
     results.sort(key=lambda row: (-row["slowdownPercent"],row["segmentID"])) # just lambda it don't do it iteratively
+    ranked = results[:limit]
+
+    # helper like previously to normalzie timestamps
+    def observationRange(timestamps):
+        values = [utc(value) for value in timestamps if value is not None]
+        if not values: # default check
+            return None
+
+        return {"oldest": min(values), "newest": max(values), "count": len(values)}
 
     return {
         "asOf": now,
         "radiusMeters": radiusMeters,
-        "trafficMaxAgeMinutes": 90,
+        "trafficMaxAgeMinutes": None, # prev implementaion 90
         "weatherMaxAgeMinutes": 180,
         "weatherRadiusMeters": 50000,
         "nearbyHistoricalSegments": len(segments),
         "trafficObservationsConsidered": len(docs),
         "unresolvedTrafficObservations": unresolved,
         "totalComparableSegments": len(results),
-        "results": results[:limit],
+        #"results": results[:limit],
+        "results": ranked, # now normalized
+        "primaryObservationRange":observationRange([row["trafficTimestamp"] for row in ranked]),
+        "standaloneObservationRange":observationRange([doc["query_timestamp"] for doc in docs]),
+        "trafficObservations": docs,
         "disclaimer": ("The road associations are only approximate. Multiple historic segments taken from the hsitorical Chicago dataset may share one TomTom observation. And the historical counts are not current counts!"),
     }
 

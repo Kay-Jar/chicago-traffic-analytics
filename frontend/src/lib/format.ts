@@ -50,6 +50,14 @@ export function formatMeters(value: unknown): string {
     : `${integerFormat.format(n)} m`
 }
 
+/** Distance from meters, miles first with the metric value: "3.11 mi (5 km)". */
+export function formatMilesFromMeters(value: unknown): string {
+  const n = toNumber(value)
+  if (n === null) return MISSING
+  const miles = Number((n / 1609.344).toFixed(2))
+  return `${miles} mi (${formatMeters(n)})`
+}
+
 /** Live timestamps: shown in Chicago local time with zone. */
 export function formatDateTime(value: unknown): string {
   const date = parseEJsonDate(value)
@@ -98,6 +106,32 @@ export function minutesAgo(value: unknown, now = Date.now()): number | null {
   const date = parseEJsonDate(value)
   if (!date) return null
   return Math.max(0, Math.round((now - date.getTime()) / 60000))
+}
+
+/** Compact relative age: "just now", "12 min ago", "3 h ago", "4 d ago". */
+export function formatRelative(value: unknown, now = Date.now()): string {
+  const minutes = minutesAgo(value, now)
+  if (minutes === null) return MISSING
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes} min ago`
+  const hours = Math.round(minutes / 60)
+  if (hours < 48) return `${hours} h ago`
+  return `${Math.round(hours / 24)} d ago`
+}
+
+/** Oldest and newest of a set of timestamps; null when none are valid. */
+export function timestampRange(
+  values: unknown[]
+): { oldest: Date; newest: Date } | null {
+  let oldest: Date | null = null
+  let newest: Date | null = null
+  for (const value of values) {
+    const date = parseEJsonDate(value)
+    if (!date) continue
+    if (!oldest || date < oldest) oldest = date
+    if (!newest || date > newest) newest = date
+  }
+  return oldest && newest ? { oldest, newest } : null
 }
 
 export function monthLabel(year: number, month: number): string {

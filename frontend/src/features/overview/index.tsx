@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { API_BASE_URL } from '@/lib/api/client'
 import { DEFAULTS } from '@/lib/defaults'
+import { QUERY_NAMES } from '@/lib/query-names'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -22,29 +23,30 @@ import {
 } from '@/components/ui/card'
 import { Disclaimer } from '@/components/traffic/cells'
 import { PageShell } from '@/components/traffic/page-shell'
+import { MapWorkspace } from './map-workspace'
 
 type QueryCard = {
   id: string
   title: string
   description: string
   icon: React.ElementType
-  kind: 'Live + historical' | 'Historical' | 'Live + weather'
+  kind: 'Recorded + historical' | 'Historical' | 'Recorded + weather'
   link: LinkProps
 }
 
 const QUERIES: QueryCard[] = [
   {
-    id: 'Q1',
-    title: 'Nearby traffic',
+    id: QUERY_NAMES.q1.id,
+    title: QUERY_NAMES.q1.name,
     description:
-      'Historical count segments around a point, with live TomTom speeds where an observation can be associated.',
+      'Historical count segments around a point, with stored TomTom speeds where an observation can be associated.',
     icon: MapPin,
-    kind: 'Live + historical',
+    kind: 'Recorded + historical',
     link: { to: '/nearby', search: { ...DEFAULTS.nearby } },
   },
   {
-    id: 'Q2',
-    title: 'Segment trends',
+    id: QUERY_NAMES.q2.id,
+    title: QUERY_NAMES.q2.name,
     description:
       'Monthly average, minimum and maximum reported daily volume for one segment.',
     icon: LineChart,
@@ -52,8 +54,8 @@ const QUERIES: QueryCard[] = [
     link: { to: '/trends', search: {} },
   },
   {
-    id: 'Q3',
-    title: 'Busiest segments',
+    id: QUERY_NAMES.q3.id,
+    title: QUERY_NAMES.q3.name,
     description:
       'Top ten segments by average daily volume within a radius and date range.',
     icon: Trophy,
@@ -61,8 +63,8 @@ const QUERIES: QueryCard[] = [
     link: { to: '/busy-segments', search: { ...DEFAULTS.busy } },
   },
   {
-    id: 'Q4',
-    title: 'Volume changes',
+    id: QUERY_NAMES.q4.id,
+    title: QUERY_NAMES.q4.name,
     description:
       'Largest percentage increases and decreases between two periods.',
     icon: ArrowUpDown,
@@ -70,8 +72,8 @@ const QUERIES: QueryCard[] = [
     link: { to: '/volume-changes', search: { ...DEFAULTS.volumeChanges } },
   },
   {
-    id: 'Q5',
-    title: 'Directional comparison',
+    id: QUERY_NAMES.q5.id,
+    title: QUERY_NAMES.q5.name,
     description:
       'Northbound vs southbound, or eastbound vs westbound, on one road.',
     icon: Compass,
@@ -79,12 +81,12 @@ const QUERIES: QueryCard[] = [
     link: { to: '/directional', search: { ...DEFAULTS.directional } },
   },
   {
-    id: 'Q6',
-    title: 'Weather & slowdowns',
+    id: QUERY_NAMES.q6.id,
+    title: QUERY_NAMES.q6.name,
     description:
       'Segments ranked by slowdown against free-flow speed, with nearby weather.',
     icon: CloudSun,
-    kind: 'Live + weather',
+    kind: 'Recorded + weather',
     link: { to: '/weather', search: { ...DEFAULTS.weather } },
   },
 ]
@@ -93,8 +95,11 @@ export function Overview() {
   return (
     <PageShell
       title='Chicago Traffic Analytics'
-      description='Explore historical City of Chicago traffic counts alongside live TomTom speeds and National Weather Service observations. Each page runs one read-only query against the traffic API.'
+      description='Explore historical City of Chicago traffic counts alongside stored TomTom speed observations and National Weather Service observations. Q1 and Q6 searches can collect a fresh TomTom observation before loading results. Historical queries remain read-only. Start on the map, or open any query from the cards below.'
     >
+      <MapWorkspace />
+
+      <h2 className='pt-2 text-lg font-semibold'>All queries</h2>
       <div className='grid gap-4 md:grid-cols-2 xl:grid-cols-3'>
         {QUERIES.map((q) => (
           <Card key={q.id} className='justify-between'>
@@ -113,6 +118,9 @@ export function Overview() {
               <Button asChild variant='outline' size='sm'>
                 <Link {...q.link}>
                   {q.id === 'Q2' ? 'Open' : 'Run with demo values'}
+                  <span className='sr-only'>
+                    : {q.id} {q.title}
+                  </span>
                   <ArrowRight />
                 </Link>
               </Button>
@@ -138,7 +146,8 @@ export function Overview() {
               <div>
                 <dt className='font-medium'>Speeds</dt>
                 <dd className='text-muted-foreground'>
-                  Miles per hour, from TomTom live flow observations.
+                  Miles per hour, from stored TomTom flow observations. Each
+                  result shows when it was recorded.
                 </dd>
               </div>
               <div>
@@ -177,9 +186,10 @@ export function Overview() {
               </code>
             </p>
             <Disclaimer>
-              The traffic API currently requires Google authentication, so
-              queries fail until public access or a hosting proxy is configured
-              for this site. The site never sends credentials or tokens.
+              Q1 and Q6 submissions can save a TomTom observation. Requests
+              never include credentials or tokens. If the API is restricted
+              again (HTTP 401/403), each page shows an access error instead of
+              results.
             </Disclaimer>
           </CardContent>
         </Card>
