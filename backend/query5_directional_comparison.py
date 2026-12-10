@@ -27,45 +27,73 @@ def directionalTrafficComparison(roadName,startDate,endDate):
         {
             "$match": {
                 "roadname": roadName,
-                "timestamp": {"$gte": startDate, "$lt": endDate},
+                "timestamp": {"$gte":startDate,"$lt":endDate},
                 "direction": {"$in": ["NB","SB","EB","WB"]},
-                "segmentID": {"$type": "number"},
-                "vehicleCount": {"$type": "number", "$gte": 0},
+                "segmentID": {"$type":"number"},
+                "vehicleCount": {"$type":"number", "$gte":0},
             }
         },
         {
             "$group": {
                 "_id": {
                     "segmentID": "$segmentID",
-                    "direction": "$direction",
+                    "direction": "$direction"
                 },
                 "averageVolume": {"$avg": "$vehicleCount"},
                 "recordCount": {"$sum": 1},
+                "fromSegment": {"$first": "$fromSegment"},
+                "toSegment": {"$first": "$toSegment"},
+                "coordinates": {"$first": "$coordinates"},
+                "startCoordinates": {"$first":"$startCoordinates"},
+                "endCoordinates": {"$first":"$endCoordinates"},
             }
         },
         {
-            "$group": {
-                "_id": "$_id.direction",
-                "averageVolume": {"$avg": "$averageVolume"},
-                "segmentCount": {"$sum": 1},
-                "recordCount": {"$sum": "$recordCount"},
+            "$facet": {
+                "directionalAverages": [
+                    {
+                        "$group": {
+                            "_id": "$_id.direction",
+                            "averageVolume": {"$avg":"$averageVolume"},
+                            "segmentCount": {"$sum":1},
+                            "recordCount": {"$sum":"$recordCount"},
+                        }
+                    },
+                    {
+                        "$project": {
+                            "_id": 0,
+                            "direction": "$_id",
+                            "averageVolume":1,
+                            "segmentCount":1,
+                            "recordCount":1,
+                        }
+                    },
+                    {"$sort": {"direction": 1}},
+                ],
+                "segmentAverages": [
+                    {
+                        "$project": {
+                            "_id": 0,
+                            "segmentID":"$_id.segmentID",
+                            "direction":"$_id.direction",
+                            "averageVolume": 1,
+                            "recordCount": 1,
+                            "fromSegment": 1,
+                            "toSegment": 1,
+                            "coordinates": 1,
+                            "startCoordinates": 1,
+                            "endCoordinates": 1,
+                        }
+                    },
+                    {"$sort": {"direction": 1,"segmentID": 1}},
+                ],
             }
-        },
-        {
-            "$project": {
-                "_id": 0,
-                "direction": "$_id",
-                "averageVolume": 1,
-                "segmentCount": 1,
-                "recordCount": 1,
-            }
-        },
-        {
-            "$sort": {"direction": 1}
         },
     ]
 
-    results = list(historic_traffic_observations.aggregate(pipeline,maxTimeMS=20000))
+    facet = next(historic_traffic_observations.aggregate(pipeline, maxTimeMS=20000), {})
+    results = facet.get("directionalAverages", [])
+    segmentAverages = facet.get("segmentAverages", [])
 
     averages = {}
     for result in results:
@@ -81,6 +109,7 @@ def directionalTrafficComparison(roadName,startDate,endDate):
             "period": {"start": startDate, "endExclusive": endDate},
             "metric": "Reported average daily traffic volume",
             "directionalAverages": results,
+            "segmentAverages": segmentAverages,
             "comparison": None,
             "message": "Insufficient directional data",
         }
@@ -106,6 +135,7 @@ def directionalTrafficComparison(roadName,startDate,endDate):
         "period": {"start": startDate, "endExclusive": endDate},
         "metric": "Reported average daily traffic volume",
         "directionalAverages": results,
+        "segmentAverages": segmentAverages,
         "comparison": {
             "directions": [direction1,direction2],
             "percentageDifference": round(percentageDifference,2),

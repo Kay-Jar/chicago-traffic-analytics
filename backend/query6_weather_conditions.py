@@ -188,6 +188,8 @@ def trafficWeatherConditions(latitude, longitude, radiusMeters=5000, limit=10, *
             "fromSegment": historical.get("fromSegment"),
             "toSegment": historical.get("toSegment"),
             "coordinates": historical["coordinates"],
+            "startCoordinates": historical.get("startCoordinates"),
+            "endCoordinates": historical.get("endCoordinates"),
             "vehicleCount": historical.get("vehicleCount"),
             "historicalTimestamp": historical["timestamp"],
             "trafficObservationID": doc["_id"],
@@ -201,6 +203,15 @@ def trafficWeatherConditions(latitude, longitude, radiusMeters=5000, limit=10, *
         })
 
     results.sort(key=lambda row: (-row["slowdownPercent"],row["segmentID"])) # just lambda it don't do it iteratively
+    ranked = results[:limit]
+
+    # helper like previously to normalzie timestamps
+    def observationRange(timestamps):
+        values = [utc(value) for value in timestamps if value is not None]
+        if not values: # default check
+            return None
+
+        return {"oldest": min(values), "newest": max(values), "count": len(values)}
 
     return {
         "asOf": now,
@@ -212,7 +223,10 @@ def trafficWeatherConditions(latitude, longitude, radiusMeters=5000, limit=10, *
         "trafficObservationsConsidered": len(docs),
         "unresolvedTrafficObservations": unresolved,
         "totalComparableSegments": len(results),
-        "results": results[:limit],
+        #"results": results[:limit],
+        "results": ranked, # now normalized
+        "primaryObservationRange":observationRange([row["trafficTimestamp"] for row in ranked]),
+        "standaloneObservationRange":observationRange([doc["query_timestamp"] for doc in docs]),
         "trafficObservations": docs,
         "disclaimer": ("The road associations are only approximate. Multiple historic segments taken from the hsitorical Chicago dataset may share one TomTom observation. And the historical counts are not current counts!"),
     }

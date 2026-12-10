@@ -59,6 +59,9 @@ def trafficVolumeChanges(start1,end1,start2,end2,limit=10):
                 "direction": {"$first": "$direction"},
                 "fromSegment": {"$first": "$fromSegment"},
                 "toSegment": {"$first": "$toSegment"},
+                "coordinates": {"$first": "$coordinates"},
+                "startCoordinates": {"$first":"$startCoordinates"},
+                "endCoordinates": {"$first":"$endCoordinates"},
                 "average1": {
                     "$avg": {"$cond": [inPeriod1, "$vehicleCount", None]}
                 },
@@ -102,6 +105,9 @@ def trafficVolumeChanges(start1,end1,start2,end2,limit=10):
                 "direction": 1,
                 "fromSegment": 1,
                 "toSegment": 1,
+                "coordinates": 1,
+                "startCoordinates": 1,
+                "endCoordinates": 1,
                 "average1": 1,
                 "average2": 1,
                 "records1": 1,

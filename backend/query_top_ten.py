@@ -23,7 +23,13 @@ def busyRoadSegments(userLongitude, userLatitude, radiusMiles, startDate, endDat
             "$group": {
                 "_id": "$segmentID",
                 "roadname": {"$first": "$roadname"},
-                "averageVolume": {"$avg": "$vehicleCount"}
+                "direction": {"$first": "$direction"},
+                "fromSegment": {"$first": "$fromSegment"},
+                "toSegment": {"$first": "$toSegment"},
+                "coordinates": {"$first": "$coordinates"},
+                "startCoordinates": {"$first": "$startCoordinates"},
+                "endCoordinates": {"$first":"$endCoordinates"},
+                "averageVolume": {"$avg":"$vehicleCount"}
             }
         },
         {
@@ -37,7 +43,13 @@ def busyRoadSegments(userLongitude, userLatitude, radiusMiles, startDate, endDat
                 "_id": 0,
                 "segmentID": "$_id",
                 "roadname": 1,
-                "averageVolume": 1
+                "direction": 1,
+                "fromSegment": 1,
+                "toSegment": 1,
+                "coordinates": 1,
+                "startCoordinates": 1,
+                "endCoordinates":1,
+                "averageVolume":1
             }
         }
     ]
