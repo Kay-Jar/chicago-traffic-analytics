@@ -10,6 +10,15 @@ scriptsDirectory = Path(__file__).resolve().parents[1] / "data-scripts" # we are
 sys.path.insert(0, str(scriptsDirectory))
 from segment_matching import candidate_matches
 
+# helper for range in an observation
+def observationRange(timestamps):
+    values = [value for value in timestamps if value is not None]
+    if not values:
+        return None
+
+    return {"oldest": min(values), "newest": max(values), "count": len(values)}
+
+
 # Query 1: Nearby traffic conditions
 def nearbyTrafficConditions(userLatitude, userLongitude, radiusMiles):
     for value in (userLatitude, userLongitude, radiusMiles):
@@ -123,6 +132,8 @@ def nearbyTrafficConditions(userLatitude, userLongitude, radiusMiles):
             "fromSegment": segment.get("fromSegment"),
             "toSegment": segment.get("toSegment"),
             "coordinates": segment["coordinates"],
+            "startCoordinates": segment.get("startCoordinates"),
+            "endCoordinates": segment.get("endCoordinates"),
             "vehicleCount": segment["vehicleCount"],
             "historicalTimestamp": segment["timestamp"],
             "currentSpeedMph": None,
@@ -157,6 +168,8 @@ def nearbyTrafficConditions(userLatitude, userLongitude, radiusMiles):
             "trafficObservationsConsidered": len(latestByPoint),
             "unresolvedTrafficObservations": unresolved,
             "segmentsWithTrafficAssociation": sum(row["association"] is not None for row in results),
+            "primaryObservationRange": observationRange([row["trafficTimestamp"] for row in results]),
+            "standaloneObservationRange": observationRange([doc["query_timestamp"] for doc in latestByPoint.values()]),
             "trafficObservations": list(latestByPoint.values()),
             "results": results,
         }
