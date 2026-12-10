@@ -43,34 +43,73 @@ export function validateDateRange(
   end: string
 ): { start?: string; end?: string } {
   const errors: { start?: string; end?: string } = {}
-  if (!isValidIsoDate(start)) errors.start = 'Use a valid YYYY-MM-DD date.'
-  if (!isValidIsoDate(end)) errors.end = 'Use a valid YYYY-MM-DD date.'
+  if (!start.trim()) errors.start = 'Start date is required.'
+  else if (!isValidIsoDate(start))
+    errors.start = 'Enter a valid start date (YYYY-MM-DD).'
+  if (!end.trim()) errors.end = 'End date is required.'
+  else if (!isValidIsoDate(end))
+    errors.end = 'Enter a valid end date (YYYY-MM-DD).'
   if (!errors.start && !errors.end && start >= end) {
-    errors.end = 'End (exclusive) must be after the start date.'
+    errors.end =
+      'End date must be after the start date (the end date is exclusive).'
   }
   return errors
 }
 
+function coordinateError(
+  label: 'Latitude' | 'Longitude',
+  raw: string,
+  limit: number,
+  chicago: [number, number] | null
+): string | undefined {
+  if (!raw.trim()) return `${label} is required.`
+  const n = parseNumber(raw)
+  if (n === null) return `${label} must be a number.`
+  if (n < -limit || n > limit)
+    return `${label} must be between -${limit} and ${limit}.`
+  if (chicago && (n < chicago[0] || n > chicago[1]))
+    return `This query only covers the Chicago area: ${label.toLowerCase()} ${chicago[0]} to ${chicago[1]}.`
+  return undefined
+}
+
+/**
+ * Coordinate checks in order: required, numeric, global range, then (for
+ * Q1/Q3, whose API rejects other points) the approximate Chicago bounds.
+ */
 export function validateChicagoPoint(
   latitude: string,
   longitude: string,
   strictBounds: boolean
 ): { latitude?: string; longitude?: string } {
-  const errors: { latitude?: string; longitude?: string } = {}
-  const lat = parseNumber(latitude)
-  const lon = parseNumber(longitude)
   const b = CHICAGO_BOUNDS
-  if (lat === null) errors.latitude = 'Enter a latitude.'
-  else if (strictBounds && (lat < b.minLatitude || lat > b.maxLatitude))
-    errors.latitude = `Must be within the Chicago area (${b.minLatitude}–${b.maxLatitude}).`
-  else if (lat < -90 || lat > 90)
-    errors.latitude = 'Must be between -90 and 90.'
-  if (lon === null) errors.longitude = 'Enter a longitude.'
-  else if (strictBounds && (lon < b.minLongitude || lon > b.maxLongitude))
-    errors.longitude = `Must be within the Chicago area (${b.minLongitude}–${b.maxLongitude}).`
-  else if (lon < -180 || lon > 180)
-    errors.longitude = 'Must be between -180 and 180.'
-  return errors
+  return {
+    latitude: coordinateError(
+      'Latitude',
+      latitude,
+      90,
+      strictBounds ? [b.minLatitude, b.maxLatitude] : null
+    ),
+    longitude: coordinateError(
+      'Longitude',
+      longitude,
+      180,
+      strictBounds ? [b.minLongitude, b.maxLongitude] : null
+    ),
+  }
+}
+
+/** Whole number within [min, max]; '' is reported as missing. */
+export function integerError(
+  label: string,
+  raw: string,
+  min: number,
+  max: number
+): string | undefined {
+  if (!raw.trim()) return `${label} is required.`
+  const n = Number(raw)
+  if (!Number.isInteger(n)) return `${label} must be a whole number.`
+  if (n < min || n > max) return `${label} must be from ${min} to ${max}.`
+  return undefined
 }
 
 export function hasErrors(errors: Record<string, string | undefined>) {

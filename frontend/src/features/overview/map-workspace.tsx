@@ -11,20 +11,35 @@ import {
   weatherQuery,
 } from '@/lib/api/endpoints'
 import { DEFAULTS } from '@/lib/defaults'
+import { QUERY_NAMES } from '@/lib/query-names'
 import { useTrafficCollection } from '@/hooks/use-traffic-collection'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { QueryForm } from '@/components/traffic/form-fields'
+import { QueryForm, StaleResultsNotice } from '@/components/traffic/form-fields'
+import { SamplingStatus } from '@/components/traffic/freshness'
 import {
   nearbyFeatures,
+  type MapResultFeature,
+  busyFeatures,
+  hasSegmentExtents,
+  probeFeatures,
   weatherFeatures,
+  withSegmentExtents,
 } from '@/components/traffic/map/map-data'
 import {
   CoverageNote,
   SlowdownClassNote,
 } from '@/components/traffic/map/map-legend'
 import { SegmentPopup } from '@/components/traffic/map/map-popups'
+import {
+  MapSelectionContext,
+  useSelectionState,
+} from '@/components/traffic/map/map-selection'
 import { ObservationList } from '@/components/traffic/map/observation-list'
+import {
+  ObservationPointsToggle,
+  SegmentExtentsToggle,
+} from '@/components/traffic/map/observation-points-toggle'
 import { QueryMapCard } from '@/components/traffic/map/query-map-card'
 import { type LatLon, TrafficMap } from '@/components/traffic/map/traffic-map'
 import {
@@ -41,7 +56,7 @@ import {
   initialBusyForm,
   initialNearbyForm,
   initialWeatherForm,
-  metersValue,
+  weatherFormMeters,
   milesToMeters,
   validateBusyForm,
   validateNearbyForm,
@@ -55,10 +70,12 @@ import { WeatherResults } from '@/features/weather'
 
 type Tab = 'nearby' | 'busy' | 'weather'
 
+const TAB_QUERY = { nearby: 'q1', busy: 'q3', weather: 'q6' } as const
+
 const TAB_LABELS: Record<Tab, string> = {
-  nearby: 'Q1 Nearby',
-  busy: 'Q3 Busiest',
-  weather: 'Q6 Slowdowns',
+  nearby: `${QUERY_NAMES.q1.id} ${QUERY_NAMES.q1.short}`,
+  busy: `${QUERY_NAMES.q3.id} ${QUERY_NAMES.q3.short}`,
+  weather: `${QUERY_NAMES.q6.id} ${QUERY_NAMES.q6.short}`,
 }
 
 /** Strip the location so each form keeps only its own controls. */
@@ -74,7 +91,7 @@ function withoutLocation<V extends LocationValues>(
 /**
  * Map-driven workspace for the location-based queries. The map and the
  * selected location are shared by the three tabs; each tab keeps its own
- * radius (miles for Q1/Q3, meters for Q6), dates and limits. Queries run only
+ * radius (in miles; Q6 is converted to meters for its API), dates and limits. Queries run only
  * on "Run query" — never on pan, zoom or map clicks.
  */
 export function MapWorkspace() {
@@ -108,6 +125,14 @@ export function MapWorkspace() {
     FieldErrors<keyof WeatherFormValues>
   >({})
 
+  const [failedTab, setFailedTab] = useState<Record<Tab, boolean>>({
+    nearby: false,
+    busy: false,
+    weather: false,
+  })
+  const markFailed = (key: Tab, value: boolean) =>
+    setFailedTab((prev) => ({ ...prev, [key]: value }))
+  const [showProbes, setShowProbes] = useState(false)
   const [nearbyParams, setNearbyParams] = useState<NearbyParams | null>(null)
   const [busyParams, setBusyParams] = useState<BusySegmentsParams | null>(null)
   const [weatherParams, setWeatherParams] = useState<WeatherParams | null>(null)
@@ -151,23 +176,66 @@ export function MapWorkspace() {
     () => (weatherData ? weatherFeatures(weatherData) : []),
     [weatherData]
   )
+  const nearbyProbes = useMemo(
+    () =>
+      nearbyData
+        ? probeFeatures(nearbyData.trafficObservations, nearbyData.asOf)
+        : [],
+    [nearbyData]
+  )
+  const weatherProbes = useMemo(
+    () =>
+      weatherData
+        ? probeFeatures(weatherData.trafficObservations, weatherData.asOf)
+        : [],
+    [weatherData]
+  )
+
+  const busyData = busyParams ? busy.data : undefined
+  const busyStart = busyParams?.startDate
+  const busyEnd = busyParams?.endDate
+  const busyMapFeatures = useMemo(
+    () =>
+      busyData && busyStart && busyEnd
+        ? busyFeatures(busyData, { startDate: busyStart, endDate: busyEnd })
+        : [],
+    [busyData, busyStart, busyEnd]
+  )
+  const [showExtents, setShowExtents] = useState(true)
+  const tabFeatures =
+    tab === 'nearby'
+      ? nearbyMapFeatures
+      : tab === 'busy'
+        ? busyMapFeatures
+        : weatherMapFeatures
+  const selection = useSelectionState(tabFeatures)
+  const extentsAvailable = hasSegmentExtents(tabFeatures)
+  const withExtents = (features: MapResultFeature[]) =>
+    showExtents && extentsAvailable ? withSegmentExtents(features) : features
 
   const map = {
     nearby: {
       radius: milesToMeters(nearbyRest.radiusMiles),
-      features: nearbyMapFeatures,
+      features: showProbes
+        ? [...withExtents(nearbyMapFeatures), ...nearbyProbes]
+        : withExtents(nearbyMapFeatures),
+      probes: nearbyProbes.length,
       fitKey: nearbyParams ? `q1${JSON.stringify(nearbyParams)}` : null,
       legend: 'nearby' as const,
     },
     busy: {
       radius: milesToMeters(busyRest.radiusMiles),
-      features: [],
+      features: withExtents(busyMapFeatures),
+      probes: 0,
       fitKey: busyParams ? `q3${JSON.stringify(busyParams)}` : null,
-      legend: 'area' as const,
+      legend: busyMapFeatures.length ? ('busy' as const) : ('area' as const),
     },
     weather: {
-      radius: metersValue(weatherRest.radiusMeters),
-      features: weatherMapFeatures,
+      radius: weatherFormMeters(weatherRest),
+      features: showProbes
+        ? [...withExtents(weatherMapFeatures), ...weatherProbes]
+        : withExtents(weatherMapFeatures),
+      probes: weatherProbes.length,
       fitKey: weatherParams ? `q6${JSON.stringify(weatherParams)}` : null,
       legend: 'weather' as const,
     },
@@ -178,7 +246,12 @@ export function MapWorkspace() {
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
         <TabsList className='grid w-full grid-cols-3'>
           {(Object.keys(TAB_LABELS) as Tab[]).map((t) => (
-            <TabsTrigger key={t} value={t} className='text-xs'>
+            <TabsTrigger
+              key={t}
+              value={t}
+              className='text-xs'
+              title={QUERY_NAMES[TAB_QUERY[t]].name}
+            >
               {TAB_LABELS[t]}
             </TabsTrigger>
           ))}
@@ -186,11 +259,11 @@ export function MapWorkspace() {
       </Tabs>
       <p className='text-xs text-muted-foreground'>
         {tab === 'nearby' &&
-          'All count segments in the radius, with live speeds where an observation was associated. Radius in miles.'}
+          'All count segments in the radius, with recorded speeds where a stored observation was associated. Radius in miles.'}
         {tab === 'busy' &&
           'Top ten segments by average reported daily volume. Radius in miles. Results have no coordinates and are listed below the map.'}
         {tab === 'weather' &&
-          'Segments ranked by slowdown, coloured by our classification, with nearby weather. Radius in meters.'}
+          'Segments ranked by slowdown, coloured by our classification, with nearby weather. Radius in miles.'}
       </p>
       {tab === 'nearby' && (
         <QueryForm
@@ -200,6 +273,7 @@ export function MapWorkspace() {
           onSubmit={() => {
             const r = validateNearbyForm(nearbyForm)
             setNearbyErrors(r.errors)
+            markFailed('nearby', !r.params)
             if (r.params) {
               const submitted = r.params
               void collection.run(submitted, () => setNearbyParams(submitted))
@@ -222,6 +296,7 @@ export function MapWorkspace() {
           onSubmit={() => {
             const r = validateBusyForm(busyForm)
             setBusyErrors(r.errors)
+            markFailed('busy', !r.params)
             if (r.params) setBusyParams(r.params)
           }}
         >
@@ -241,6 +316,7 @@ export function MapWorkspace() {
           onSubmit={() => {
             const r = validateWeatherForm(weatherForm)
             setWeatherErrors(r.errors)
+            markFailed('weather', !r.params)
             if (r.params) {
               const submitted = r.params
               void collection.run(submitted, () => setWeatherParams(submitted))
@@ -260,92 +336,129 @@ export function MapWorkspace() {
 
   return (
     <>
-      {tab !== 'busy' && collection.message && (
-        <p role='status' className='text-sm'>
-          {collection.message}
-        </p>
-      )}
-      {tab === 'nearby' && <ObservationList data={nearbyData} />}
-      {tab === 'weather' && <ObservationList data={weatherData} />}
-      <QueryMapCard
-        legend={map.legend}
-        aside={controls}
-        footer={
-          <>
-            {tab === 'weather' && <SlowdownClassNote />}
-            {tab !== 'busy' && <CoverageNote />}
-          </>
-        }
-      >
-        <TrafficMap
-          label='Chicago traffic map. Click to choose a search location for the selected query.'
-          selected={selected}
-          radiusMeters={map.radius}
-          onSelectLocation={onSelectLocation}
-          features={map.features}
-          renderPopup={(f) => <SegmentPopup feature={f} />}
-          fitKey={map.fitKey}
-          overlayNote={
-            tab === 'busy'
-              ? 'Busiest-segment results include no coordinates, so they are listed below rather than plotted.'
-              : undefined
+      <MapSelectionContext.Provider value={selection}>
+        <QueryMapCard
+          legend={map.legend}
+          probes={showProbes && map.probes > 0}
+          extents={showExtents && extentsAvailable}
+          toolbar={
+            <div className='flex flex-col gap-2'>
+              {tab !== 'busy' && (
+                <ObservationPointsToggle
+                  id='ws-probes'
+                  checked={showProbes}
+                  onCheckedChange={setShowProbes}
+                  count={map.probes}
+                />
+              )}
+              {tabFeatures.length > 0 && (
+                <SegmentExtentsToggle
+                  id='ws-extents'
+                  checked={showExtents}
+                  onCheckedChange={setShowExtents}
+                  available={extentsAvailable}
+                />
+              )}
+            </div>
           }
-        />
-      </QueryMapCard>
+          aside={controls}
+          footer={
+            <>
+              {tab === 'weather' && <SlowdownClassNote />}
+              {tab !== 'busy' && <CoverageNote />}
+            </>
+          }
+        >
+          <TrafficMap
+            label='Chicago traffic map. Click to choose a search location for the selected query.'
+            selected={selected}
+            radiusMeters={map.radius}
+            onSelectLocation={onSelectLocation}
+            features={map.features}
+            renderPopup={(f) => <SegmentPopup feature={f} />}
+            fitKey={map.fitKey}
+            activeFeatureId={selection.activeId}
+            onFeatureSelect={selection.select}
+            overlayNote={
+              tab === 'busy' && busyData?.length && !busyMapFeatures.length
+                ? 'This API version returns no coordinates for ranked segments, so they are listed below rather than plotted.'
+                : undefined
+            }
+          />
+        </QueryMapCard>
 
-      <section
-        aria-label={`${TAB_LABELS[tab]} results`}
-        className='flex flex-col gap-6'
-      >
-        {tab === 'nearby' && (
-          <QueryStatus
-            query={nearby}
-            idle={!nearbyParams}
-            idleMessage='Choose a location on the map (or type coordinates), adjust the radius, then select Run query.'
-            isEmpty={(d) => d.results.length === 0}
-            emptyMessage='No historical count segments were found within this radius.'
-          >
-            {(d) => (
-              <>
-                <OpenPageLink to='/nearby' search={nearbyParams!} />
-                <NearbyResults data={d} />
-              </>
-            )}
-          </QueryStatus>
-        )}
-        {tab === 'busy' && (
-          <QueryStatus
-            query={busy}
-            idle={!busyParams}
-            idleMessage='Choose a location on the map (or type coordinates), adjust the radius and dates, then select Run query.'
-            isEmpty={(d) => d.length === 0}
-            emptyMessage='No segments with reported volume were found for this area and date range.'
-          >
-            {(d) => (
-              <>
-                <OpenPageLink to='/busy-segments' search={busyParams!} />
-                <BusySegmentsResults data={d} params={busyParams!} />
-              </>
-            )}
-          </QueryStatus>
-        )}
-        {tab === 'weather' && (
-          <QueryStatus
-            query={weather}
-            idle={!weatherParams}
-            idleMessage='Choose a location on the map (or type coordinates), adjust the radius in meters, then select Run query.'
-            isEmpty={(d) => d.results.length === 0}
-            emptyMessage='No historical segment has an associated recent live speed. Standalone TomTom observations are shown separately when available.'
-          >
-            {(d) => (
-              <>
-                <OpenPageLink to='/weather' search={weatherParams!} />
-                <WeatherResults data={d} />
-              </>
-            )}
-          </QueryStatus>
-        )}
-      </section>
+        <section
+          aria-label={`${QUERY_NAMES[TAB_QUERY[tab]].name} results`}
+          className='flex flex-col gap-6'
+        >
+          {tab !== 'busy' && (
+            <SamplingStatus
+              message={collection.message}
+              busy={collection.busy}
+            />
+          )}
+          <StaleResultsNotice
+            show={
+              failedTab[tab] &&
+              (tab === 'nearby'
+                ? nearbyParams
+                : tab === 'busy'
+                  ? busyParams
+                  : weatherParams) !== null
+            }
+          />
+          {tab === 'nearby' && (
+            <QueryStatus
+              query={nearby}
+              idle={!nearbyParams}
+              idleMessage='Choose a location on the map (or type coordinates), adjust the radius, then select Run query.'
+              isEmpty={(d) => d.results.length === 0}
+              emptyMessage='No historical count segments were found within this radius.'
+            >
+              {(d) => (
+                <>
+                  <OpenPageLink to='/nearby' search={nearbyParams!} />
+                  <NearbyResults data={d} />
+                </>
+              )}
+            </QueryStatus>
+          )}
+          {tab === 'busy' && (
+            <QueryStatus
+              query={busy}
+              idle={!busyParams}
+              idleMessage='Choose a location on the map (or type coordinates), adjust the radius and dates, then select Run query.'
+              isEmpty={(d) => d.length === 0}
+              emptyMessage='No segments with reported volume were found for this area and date range.'
+            >
+              {(d) => (
+                <>
+                  <OpenPageLink to='/busy-segments' search={busyParams!} />
+                  <BusySegmentsResults data={d} params={busyParams!} />
+                </>
+              )}
+            </QueryStatus>
+          )}
+          {tab === 'weather' && (
+            <QueryStatus
+              query={weather}
+              idle={!weatherParams}
+              idleMessage='Choose a location on the map (or type coordinates), adjust the radius in miles, then select Run query.'
+              isEmpty={(d) => d.results.length === 0}
+              emptyMessage='No historical segment has an associated recorded speed in this radius. Any standalone TomTom observations are listed below.'
+            >
+              {(d) => (
+                <>
+                  <OpenPageLink to='/weather' search={weatherParams!} />
+                  <WeatherResults data={d} />
+                </>
+              )}
+            </QueryStatus>
+          )}
+          {tab === 'nearby' && <ObservationList data={nearbyData} />}
+          {tab === 'weather' && <ObservationList data={weatherData} />}
+        </section>
+      </MapSelectionContext.Provider>
     </>
   )
 }

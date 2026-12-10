@@ -1,17 +1,24 @@
 import { Field, PresetLocationSelect } from './form-fields'
-import { METERS_PER_MILE } from './map/map-data'
 import {
   type BusyFormValues,
   type LocationValues,
   type NearbyFormValues,
+  WEATHER_MAX_MILES,
   type WeatherFormValues,
-  metersValue,
   milesToMeters,
+  weatherFormMeters,
 } from './query-forms'
 import { type FieldErrors } from './utils'
 
 const integer = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
-const oneDp = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
+const oneDp = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
+
+/** "≈ 805 m" or "≈ 8 km" — the metric equivalent shown under radius fields. */
+function metricEquivalent(meters: number): string {
+  return meters >= 1000
+    ? `≈ ${oneDp.format(meters / 1000)} km`
+    : `≈ ${integer.format(meters)} m`
+}
 
 // ---- fields -----------------------------------------------------------------
 
@@ -39,6 +46,7 @@ function LocationFields<V extends LocationValues>({
         id={`${idPrefix}-lat`}
         label='Latitude'
         inputMode='decimal'
+        required
         value={values.latitude}
         error={errors.latitude}
         onChange={(e) => onChange({ ...values, latitude: e.target.value })}
@@ -47,6 +55,7 @@ function LocationFields<V extends LocationValues>({
         id={`${idPrefix}-lon`}
         label='Longitude'
         inputMode='decimal'
+        required
         value={values.longitude}
         error={errors.longitude}
         onChange={(e) => onChange({ ...values, longitude: e.target.value })}
@@ -55,24 +64,30 @@ function LocationFields<V extends LocationValues>({
   )
 }
 
-function RadiusMilesField<V extends NearbyFormValues>({
+function RadiusMilesField<V extends LocationValues & { radiusMiles: string }>({
   idPrefix,
   values,
   errors,
   onChange,
-}: FieldsProps<V>) {
-  const meters = milesToMeters(values.radiusMiles)
+  maxMiles = 50,
+  toMeters = milesToMeters,
+}: FieldsProps<V> & {
+  maxMiles?: number
+  toMeters?: (miles: string) => number | null
+}) {
+  const meters = toMeters(values.radiusMiles)
   return (
     <Field
       id={`${idPrefix}-radius`}
       label='Radius (miles)'
       inputMode='decimal'
+      required
       value={values.radiusMiles}
       error={errors.radiusMiles}
       hint={
         meters
-          ? `Miles, up to 50 (≈ ${integer.format(meters)} m).`
-          : 'Miles, up to 50.'
+          ? `Miles, up to ${maxMiles} (${metricEquivalent(meters)}).`
+          : `Miles, up to ${maxMiles}.`
       }
       onChange={(e) => onChange({ ...values, radiusMiles: e.target.value })}
     />
@@ -117,30 +132,27 @@ export function BusyFields(props: FieldsProps<BusyFormValues>) {
 
 export function WeatherFields(props: FieldsProps<WeatherFormValues>) {
   const { idPrefix, values, errors, onChange } = props
-  const meters = metersValue(values.radiusMeters)
   return (
     <>
       <LocationFields {...props} />
-      <Field
-        id={`${idPrefix}-radius`}
-        label='Radius (meters)'
-        inputMode='numeric'
-        value={values.radiusMeters}
-        error={errors.radiusMeters}
-        hint={
-          meters
-            ? `Meters, 1–50,000 (≈ ${oneDp.format(meters / METERS_PER_MILE)} mi).`
-            : 'Meters, 1–50,000.'
+      <RadiusMilesField
+        {...props}
+        maxMiles={WEATHER_MAX_MILES}
+        toMeters={(miles) =>
+          weatherFormMeters({
+            radiusMiles: miles,
+            exactMeters: values.exactMeters,
+          })
         }
-        onChange={(e) => onChange({ ...values, radiusMeters: e.target.value })}
       />
       <Field
         id={`${idPrefix}-limit`}
-        label='Max results'
+        label='Max ranked segments'
         inputMode='numeric'
+        required
         value={values.limit}
         error={errors.limit}
-        hint='1 to 100.'
+        hint='1 to 100. Limits the ranked list only, not the map.'
         onChange={(e) => onChange({ ...values, limit: e.target.value })}
       />
     </>

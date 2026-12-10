@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, getRouteApi } from '@tanstack/react-router'
 import { type ColumnDef } from '@tanstack/react-table'
+import { MapPinOff } from 'lucide-react'
 import {
   Area,
   CartesianGrid,
@@ -12,11 +13,12 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { toNumber } from '@/lib/api/ejson'
+import { pointFromGeoJson, toNumber } from '@/lib/api/ejson'
 import { historicalTrendsQuery } from '@/lib/api/endpoints'
 import {
   type HistoricalTrendsResponse,
   type MonthlyTrend,
+  type HistoricalGeometry,
 } from '@/lib/api/types'
 import { DATA_END_EXCLUSIVE, DATA_FIRST_DAY, DEFAULTS } from '@/lib/defaults'
 import {
@@ -26,6 +28,8 @@ import {
   formatVolume,
   monthLabel,
 } from '@/lib/format'
+import { QUERY_NAMES, queryLabel } from '@/lib/query-names'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   Disclaimer,
   SectionCard,
@@ -39,7 +43,18 @@ import {
   LegendKey,
 } from '@/components/traffic/chart-parts'
 import { TrafficTable } from '@/components/traffic/data-table'
-import { Field, QueryForm } from '@/components/traffic/form-fields'
+import {
+  Field,
+  QueryForm,
+  StaleResultsNotice,
+} from '@/components/traffic/form-fields'
+import {
+  segmentPointFeature,
+  withSegmentExtents,
+} from '@/components/traffic/map/map-data'
+import { SegmentPopup } from '@/components/traffic/map/map-popups'
+import { QueryMapCard } from '@/components/traffic/map/query-map-card'
+import { TrafficMap } from '@/components/traffic/map/traffic-map'
 import { PageShell } from '@/components/traffic/page-shell'
 import { QueryStatus } from '@/components/traffic/query-status'
 import {
@@ -57,6 +72,7 @@ type FormKey = 'segmentID' | 'startDate' | 'endDate'
 export function HistoricalTrends() {
   const search = route.useSearch()
   const navigate = route.useNavigate()
+  const [failed, setFailed] = useState(false)
 
   // Remount the form when the URL changes (e.g. arriving from Q1/Q3).
   const formKey = `${search.segmentID}|${search.startDate}|${search.endDate}`
@@ -75,18 +91,80 @@ export function HistoricalTrends() {
     enabled: params !== null,
   })
 
+  // Segment location: prefer the geometry in the trends response (proposed
+  // `segment` field); fall back to a midpoint carried by a Trends link.
+  // Memoised so the map's features (and an open popup) stay stable.
+  const { segmentID, latitude, longitude, roadName, direction } = search
+  const apiSegment = params ? query.data?.segment : undefined
+  const point = useMemo(() => {
+    if (segmentID === undefined) return null
+    const fromApi = pointFromGeoJson(apiSegment?.coordinates)
+    if (fromApi && apiSegment)
+      return {
+        segmentID,
+        ...fromApi,
+        roadname: apiSegment.roadname ?? roadName ?? null,
+        direction: apiSegment.direction ?? direction ?? null,
+        geometry: apiSegment,
+        source: 'api' as const,
+      }
+    if (latitude !== undefined && longitude !== undefined)
+      return {
+        segmentID,
+        latitude,
+        longitude,
+        roadname: roadName ?? null,
+        direction: direction ?? null,
+        source: 'link' as const,
+      }
+    return null
+  }, [segmentID, latitude, longitude, roadName, direction, apiSegment])
+  // Distinguishes "API has no geometry field yet" from "segment has none".
+  const apiSupportsGeometry = Boolean(
+    params && query.data && 'segment' in query.data
+  )
+
   return (
     <PageShell
-      eyebrow='Q2 · Historical'
-      title='Segment historical trends'
-      description='Monthly summary of the reported average daily traffic volume for one segment. Pick a segment from Nearby traffic or Busiest segments, or enter its ID.'
+      eyebrow={`${QUERY_NAMES.q2.id} · Historical`}
+      title={QUERY_NAMES.q2.name}
+      description='Monthly summary of the reported average daily traffic volume for one segment. Pick a segment from another query with its Trends link, or enter its ID.'
     >
+      {point ? (
+        <SegmentMap point={point} />
+      ) : (
+        params &&
+        query.data && (
+          <NoSegmentLocation apiSupportsGeometry={apiSupportsGeometry} />
+        )
+      )}
+
       <TrendsForm
         key={formKey}
         initial={search}
         busy={query.isFetching}
-        onSubmit={(values) => navigate({ search: values })}
+        onInvalid={() => setFailed(true)}
+        onSubmit={(values) => {
+          setFailed(false)
+          // Keep the carried midpoint only while it belongs to this segment.
+          const sameSegment = values.segmentID === search.segmentID
+          navigate({
+            search: {
+              ...values,
+              ...(sameSegment
+                ? {
+                    latitude: search.latitude,
+                    longitude: search.longitude,
+                    roadName: search.roadName,
+                    direction: search.direction,
+                  }
+                : {}),
+            },
+          })
+        }}
       />
+
+      <StaleResultsNotice show={failed && params !== null} />
 
       <QueryStatus
         query={query}
@@ -95,11 +173,11 @@ export function HistoricalTrends() {
           <>
             Enter a segment ID, or choose <strong>Trends</strong> on a row in{' '}
             <Link to='/nearby' className='underline'>
-              Nearby traffic
+              {queryLabel('q1')}
             </Link>{' '}
             or{' '}
             <Link to='/busy-segments' className='underline'>
-              Busiest segments
+              {queryLabel('q3')}
             </Link>
             .
           </>
@@ -116,13 +194,91 @@ export function HistoricalTrends() {
   )
 }
 
+/**
+ * Segment midpoint, plus a dashed approximate start–end line when the API
+ * returns those points. Never a road path: the dataset has none.
+ */
+function SegmentMap({
+  point,
+}: {
+  point: {
+    segmentID: number
+    latitude: number
+    longitude: number
+    roadname: string | null
+    direction: string | null
+    geometry?: HistoricalGeometry
+    source: 'api' | 'link'
+  }
+}) {
+  const features = useMemo(() => {
+    const feature = segmentPointFeature(point)
+    return feature ? withSegmentExtents([feature]) : []
+  }, [point])
+  const hasExtent = features.some((f) => f.approximate)
+  const label = [
+    `Segment ${point.segmentID}`,
+    [point.roadname, point.direction].filter(Boolean).join(' '),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  return (
+    <QueryMapCard
+      title='Segment location'
+      legend='segment'
+      extents={hasExtent}
+      footer={
+        <p className='text-xs text-muted-foreground'>
+          {point.source === 'api'
+            ? 'Location from the historical dataset (trends response).'
+            : 'Midpoint passed from the query you came from; this API version does not return segment locations.'}{' '}
+          {hasExtent
+            ? 'The dashed line joins the reported start and end points; it is an approximation, not the road path.'
+            : 'No road line is drawn because only the midpoint is available.'}
+        </p>
+      }
+    >
+      <TrafficMap
+        label={`Map showing the location of ${label}`}
+        selected={null}
+        radiusMeters={null}
+        features={features}
+        renderPopup={(f) => <SegmentPopup feature={f} />}
+        focusPoint={point}
+        overlayNote={<span className='font-medium'>{label} (midpoint)</span>}
+        className='sm:h-[360px] lg:h-[380px]'
+      />
+    </QueryMapCard>
+  )
+}
+
+function NoSegmentLocation({
+  apiSupportsGeometry,
+}: {
+  apiSupportsGeometry: boolean
+}) {
+  return (
+    <Alert>
+      <MapPinOff />
+      <AlertTitle>No segment location to map</AlertTitle>
+      <AlertDescription>
+        {apiSupportsGeometry
+          ? 'The historical dataset has no stored location for this segment in the selected date range.'
+          : `This API version's trends response includes no coordinates. Open this segment with its Trends link from ${queryLabel('q1')}, ${queryLabel('q3')} or ${queryLabel('q6')} to see it on a map.`}
+      </AlertDescription>
+    </Alert>
+  )
+}
+
 function TrendsForm({
   initial,
   busy,
   onSubmit,
+  onInvalid,
 }: {
   initial: { segmentID?: number; startDate?: string; endDate?: string }
   busy: boolean
+  onInvalid: () => void
   onSubmit: (v: {
     segmentID: number
     startDate: string
@@ -142,10 +298,14 @@ function TrendsForm({
     next.startDate = range.start
     next.endDate = range.end
     // Segment IDs in the source dataset may be negative.
-    if (!/^-?\d+$/.test(form.segmentID.trim()))
-      next.segmentID = 'Enter a whole-number segment ID (may be negative).'
+    if (!form.segmentID.trim()) next.segmentID = 'Segment ID is required.'
+    else if (!/^-?\d+$/.test(form.segmentID.trim()))
+      next.segmentID = 'Segment ID must be a whole number (it may be negative).'
     setErrors(next)
-    if (hasErrors(next)) return
+    if (hasErrors(next)) {
+      onInvalid()
+      return
+    }
     onSubmit({
       segmentID: Number(form.segmentID.trim()),
       startDate: form.startDate,

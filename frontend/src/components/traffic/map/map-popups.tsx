@@ -1,9 +1,10 @@
 import { Link } from '@tanstack/react-router'
 import { Compass, LineChart } from 'lucide-react'
 import { toNumber } from '@/lib/api/ejson'
-import { DEFAULTS } from '@/lib/defaults'
+import { type HistoricalGeometry } from '@/lib/api/types'
 import {
   formatDate,
+  formatInteger,
   formatDateTime,
   formatMeters,
   formatMph,
@@ -11,12 +12,19 @@ import {
   formatTemperature,
   formatVolume,
   formatWind,
+  formatRelative,
   minutesAgo,
 } from '@/lib/format'
+import {
+  type DateRange,
+  directionalLinkSearch,
+  trendsLinkSearch,
+} from '@/lib/links'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   LIVE_LABELS,
+  approximateSegmentLine,
   type MapResultFeature,
   SLOWDOWN_LABELS,
   classifyLive,
@@ -55,7 +63,10 @@ function Observed({ value }: { value: unknown }) {
     <span>
       {text}
       {age !== null && (
-        <span className='text-muted-foreground'> ({age} min ago)</span>
+        <span className='text-muted-foreground'>
+          {' '}
+          ({formatRelative(value)})
+        </span>
       )}
     </span>
   )
@@ -99,17 +110,43 @@ function SegmentHeader({
   )
 }
 
+/** Says what the dashed line is whenever start/end points exist. */
+function ExtentNote({ geometry }: { geometry: HistoricalGeometry }) {
+  if (!approximateSegmentLine(geometry)) return null
+  return (
+    <p className='mt-2 text-xs text-muted-foreground'>
+      Dashed line: approximate historical segment, a straight line between the
+      reported start and end points — not the actual road path.
+    </p>
+  )
+}
+
 function SegmentLinks({
   segmentID,
   roadname,
+  direction,
+  coordinates,
+  range,
 }: {
   segmentID: number
   roadname: string | null
+  direction: string | null
+  coordinates: unknown
+  range?: DateRange
 }) {
   return (
     <div className='mt-3 flex flex-wrap gap-2'>
       <Button asChild size='sm' variant='outline' className='h-7 text-xs'>
-        <Link to='/trends' search={{ segmentID, ...DEFAULTS.trends }}>
+        <Link
+          to='/trends'
+          search={trendsLinkSearch({
+            segmentID,
+            range,
+            coordinates,
+            roadname,
+            direction,
+          })}
+        >
           <LineChart className='size-3.5' />
           View historical trends
         </Link>
@@ -118,11 +155,7 @@ function SegmentLinks({
         <Button asChild size='sm' variant='outline' className='h-7 text-xs'>
           <Link
             to='/directional'
-            search={{
-              roadName: roadname,
-              startDate: DEFAULTS.directional.startDate,
-              endDate: DEFAULTS.directional.endDate,
-            }}
+            search={directionalLinkSearch(roadname, range)}
           >
             <Compass className='size-3.5' />
             Compare directions
@@ -135,16 +168,44 @@ function SegmentLinks({
 
 export function SegmentPopup({ feature }: { feature: MapResultFeature }) {
   const { ref } = feature
-  if (ref.kind === 'observation') {
+  if (ref.kind === 'segment') {
+    return (
+      <div className='text-sm text-popover-foreground'>
+        <SegmentHeader
+          segmentID={ref.segmentID}
+          roadname={ref.roadname}
+          direction={ref.direction}
+          fromSegment={null}
+          toSegment={null}
+          badge='Segment midpoint'
+        />
+        <p className='text-xs text-muted-foreground'>
+          {ref.source === 'api'
+            ? 'Segment midpoint stored in the historical dataset.'
+            : 'Midpoint passed from the query you came from.'}{' '}
+          The dataset has no road path for this segment.
+        </p>
+        {ref.geometry && <ExtentNote geometry={ref.geometry} />}
+      </div>
+    )
+  }
+  if (ref.kind === 'observation' || ref.kind === 'probe') {
     const row = ref.row
     return (
       <div className='text-sm text-popover-foreground'>
-        <p className='font-semibold'>TomTom road observation</p>
+        <p className='font-semibold'>
+          {ref.kind === 'probe'
+            ? 'TomTom observation point'
+            : 'TomTom road observation'}
+        </p>
         <p className='my-2 text-xs text-muted-foreground'>
-          {row.roadGeometry
-            ? 'Returned road geometry'
-            : 'Requested probe location; road geometry unavailable'}
+          {ref.kind === 'probe'
+            ? 'Stored coordinate this observation was requested for; its road line is drawn separately'
+            : row.roadGeometry
+              ? 'Returned road geometry'
+              : 'Requested probe location; road geometry unavailable'}
           . Historical matching is not required to display this observation.
+          This is a stored recording, not live traffic.
         </p>
         <dl className='grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs'>
           <Row label='Recorded speed'>
@@ -168,6 +229,58 @@ export function SegmentPopup({ feature }: { feature: MapResultFeature }) {
         <p className='mt-2 text-xs break-all text-muted-foreground'>
           Observation: {row._id}
         </p>
+      </div>
+    )
+  }
+  if (ref.kind === 'busy' || ref.kind === 'change') {
+    const row = ref.row
+    return (
+      <div className='text-sm text-popover-foreground'>
+        <SegmentHeader
+          segmentID={row.segmentID}
+          roadname={row.roadname}
+          direction={row.direction ?? null}
+          fromSegment={row.fromSegment ?? null}
+          toSegment={row.toSegment ?? null}
+          badge={
+            ref.kind === 'busy'
+              ? `Rank #${ref.rank}`
+              : (toNumber(ref.row.percentageChange) ?? 0) >= 0
+                ? 'Increase'
+                : 'Decrease'
+          }
+        />
+        <dl className='grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs'>
+          {ref.kind === 'busy' ? (
+            <Row label='Average volume'>
+              {formatVolume(ref.row.averageVolume, true)}
+            </Row>
+          ) : (
+            <>
+              <Row label='Change'>
+                <span className='font-medium tabular-nums'>
+                  {formatPercent(ref.row.percentageChange, true)}
+                </span>
+              </Row>
+              <Row label='Period 1'>
+                {formatVolume(ref.row.average1, true)} (
+                {formatInteger(ref.row.records1)} records)
+              </Row>
+              <Row label='Period 2'>
+                {formatVolume(ref.row.average2, true)} (
+                {formatInteger(ref.row.records2)} records)
+              </Row>
+            </>
+          )}
+        </dl>
+        <ExtentNote geometry={row} />
+        <SegmentLinks
+          segmentID={row.segmentID}
+          roadname={row.roadname}
+          direction={row.direction ?? null}
+          coordinates={row.coordinates}
+          range={ref.range}
+        />
       </div>
     )
   }
@@ -244,7 +357,13 @@ export function SegmentPopup({ feature }: { feature: MapResultFeature }) {
           Historical count is a reported average, not a live count.
         </p>
       )}
-      <SegmentLinks segmentID={row.segmentID} roadname={row.roadname} />
+      <ExtentNote geometry={row} />
+      <SegmentLinks
+        segmentID={row.segmentID}
+        roadname={row.roadname}
+        direction={row.direction}
+        coordinates={row.coordinates}
+      />
     </div>
   )
 }

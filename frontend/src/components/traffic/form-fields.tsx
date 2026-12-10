@@ -1,5 +1,6 @@
-import { Play } from 'lucide-react'
+import { History, Play } from 'lucide-react'
 import { PRESET_LOCATIONS } from '@/lib/defaults'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -67,7 +68,13 @@ export function QueryForm({
       noValidate
       onSubmit={(event) => {
         event.preventDefault()
+        const element = event.currentTarget
         onSubmit()
+        // After React renders the new errors, move focus to the first
+        // invalid field so keyboard and screen-reader users land on it.
+        requestAnimationFrame(() => {
+          element.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+        })
       }}
       className='flex flex-col gap-4'
     >
@@ -124,5 +131,23 @@ export function PresetLocationSelect({
       </Select>
       <p className='text-xs text-muted-foreground'>Fills latitude/longitude.</p>
     </div>
+  )
+}
+
+/**
+ * Shown when the latest submission failed validation while results from an
+ * earlier, successful run are still displayed below.
+ */
+export function StaleResultsNotice({ show }: { show: boolean }) {
+  if (!show) return null
+  return (
+    <Alert role='status'>
+      <History />
+      <AlertTitle>Showing results from the last successful query</AlertTitle>
+      <AlertDescription>
+        Your latest changes were not run because some fields are invalid. Fix
+        the highlighted fields and select Run query to update the results.
+      </AlertDescription>
+    </Alert>
   )
 }

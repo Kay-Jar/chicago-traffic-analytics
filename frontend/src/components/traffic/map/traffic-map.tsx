@@ -16,6 +16,8 @@ import {
   MAP_STYLES,
   type MapResultFeature,
   circleBounds,
+  featureBounds,
+  isWebGLAvailable,
   circlePolygon,
   markerStyles,
 } from './map-data'
@@ -34,12 +36,27 @@ type TrafficMapProps = {
   fitKey?: string | null
   /** Short text overlaid on the map (e.g. a note about missing coordinates). */
   overlayNote?: React.ReactNode
+  /** Centre on this point once the map is ready (e.g. a Q2 segment midpoint). */
+  focusPoint?: LatLon | null
+  /** Changing this value fits the view to all `features` (no search circle). */
+  fitFeaturesKey?: string | null
+  /**
+   * Externally selected feature (e.g. a table row): highlighted, centred and
+   * its popup opened. `onFeatureSelect` reports marker clicks and popup closes.
+   */
+  activeFeatureId?: string | null
+  onFeatureSelect?: (id: string | null) => void
   className?: string
   label: string
 }
 
 const SRC_RADIUS = 'ct-radius'
 const SRC_RESULTS = 'ct-results'
+const CLICKABLE_LAYERS = [
+  'ct-results-points',
+  'ct-results-lines',
+  'ct-results-approx',
+]
 
 type MapStatus = 'loading' | 'ready' | 'error' | 'unsupported'
 
@@ -51,6 +68,10 @@ export function TrafficMap({
   renderPopup,
   fitKey,
   overlayNote,
+  focusPoint,
+  fitFeaturesKey,
+  activeFeatureId,
+  onFeatureSelect,
   className,
   label,
 }: TrafficMapProps) {
@@ -59,7 +80,9 @@ export function TrafficMap({
   const mapRef = useRef<MapLibreMap | null>(null)
   const markerRef = useRef<maplibregl.Marker | null>(null)
   const popupRef = useRef<maplibregl.Popup | null>(null)
-  const [status, setStatus] = useState<MapStatus>('loading')
+  const [status, setStatus] = useState<MapStatus>(() =>
+    isWebGLAvailable() ? 'loading' : 'unsupported'
+  )
   const [styleVersion, setStyleVersion] = useState(0)
   const [popup, setPopup] = useState<{
     feature: MapResultFeature
@@ -67,15 +90,19 @@ export function TrafficMap({
   } | null>(null)
 
   // Latest props for map event handlers registered once.
-  const latest = useRef({ onSelectLocation, features })
+  const latest = useRef({ onSelectLocation, features, onFeatureSelect })
   useEffect(() => {
-    latest.current = { onSelectLocation, features }
+    latest.current = { onSelectLocation, features, onFeatureSelect }
   })
+  // Opens a feature's popup; assigned once the map exists.
+  const openPopupRef = useRef<
+    ((feature: MapResultFeature, lngLat?: [number, number]) => void) | null
+  >(null)
 
   // ---- create the map once --------------------------------------------------
   useEffect(() => {
     const container = containerRef.current
-    if (!container) return
+    if (!container || !isWebGLAvailable()) return
     let map: MapLibreMap
     try {
       map = new maplibregl.Map({
@@ -127,9 +154,7 @@ export function TrafficMap({
     map.on('click', (event) => {
       const hits = map.getLayer('ct-results-points')
         ? map.queryRenderedFeatures(event.point, {
-            layers: ['ct-results-points', 'ct-results-lines'].filter((id) =>
-              map.getLayer(id)
-            ),
+            layers: CLICKABLE_LAYERS.filter((id) => map.getLayer(id)),
           })
         : []
       if (hits.length) return // handled by the layer click handler
@@ -141,21 +166,24 @@ export function TrafficMap({
 
     const onEnter = () => (map.getCanvas().style.cursor = 'pointer')
     const onLeave = () => (map.getCanvas().style.cursor = '')
-    const onClick = (event: MapLayerMouseEvent) => {
-      const id = event.features?.[0]?.properties?.id as string | undefined
-      const feature = latest.current.features.find((f) => f.id === id)
-      if (!feature) return
+    const openPopup = (
+      feature: MapResultFeature,
+      clicked?: [number, number]
+    ) => {
       const node = document.createElement('div')
       // Keep the popup inside the map: it sits above the point, which is
       // eased to ~80% of the height; taller content scrolls.
       const mapHeight = map.getContainer().clientHeight
       node.style.maxHeight = `${Math.max(160, Math.round(mapHeight * 0.8) - 48)}px`
       node.style.overflowY = 'auto'
-      popupRef.current?.remove()
-      const lngLat =
+      // Detach the old popup first so its close event is not reported.
+      const previous = popupRef.current
+      popupRef.current = null
+      previous?.remove()
+      const lngLat: [number, number] =
         feature.geometry.type === 'Point'
-          ? (feature.geometry.coordinates as [number, number])
-          : event.lngLat
+          ? feature.geometry.coordinates
+          : (clicked ?? feature.geometry.coordinates[0])
       const p = new maplibregl.Popup({
         closeButton: true,
         maxWidth: '320px',
@@ -168,17 +196,31 @@ export function TrafficMap({
         .addTo(map)
       p.on('close', () => {
         setPopup((cur) => (cur?.node === node ? null : cur))
+        if (popupRef.current === p) {
+          popupRef.current = null
+          latest.current.onFeatureSelect?.(null)
+        }
       })
       popupRef.current = p
       setPopup({ feature, node })
-      // Move the clicked point toward the bottom so the popup above it fits.
+      // Move the point toward the bottom so the popup above it fits.
       map.easeTo({
         center: lngLat,
         offset: [0, Math.round(mapHeight * 0.3)],
         duration: 300,
       })
     }
-    for (const layer of ['ct-results-points', 'ct-results-lines']) {
+    openPopupRef.current = openPopup
+
+    const onClick = (event: MapLayerMouseEvent) => {
+      const props = event.features?.[0]?.properties
+      const id = (props?.target || props?.id) as string | undefined
+      const feature = latest.current.features.find((f) => f.id === id)
+      if (!feature) return
+      openPopup(feature, [event.lngLat.lng, event.lngLat.lat])
+      latest.current.onFeatureSelect?.(feature.id)
+    }
+    for (const layer of CLICKABLE_LAYERS) {
       map.on('mouseenter', layer, onEnter)
       map.on('mouseleave', layer, onLeave)
       map.on('click', layer, onClick)
@@ -193,6 +235,7 @@ export function TrafficMap({
       markerRef.current?.remove()
       map.remove()
       mapRef.current = null
+      openPopupRef.current = null
     }
     // Map is created once; theme changes are handled below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -259,11 +302,34 @@ export function TrafficMap({
         id: 'ct-results-lines',
         type: 'line',
         source: SRC_RESULTS,
-        filter: ['==', ['geometry-type'], 'LineString'],
+        filter: [
+          'all',
+          ['==', ['geometry-type'], 'LineString'],
+          ['!=', ['get', 'approximate'], true],
+        ],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': match((s) => (s.hollow ? s.stroke : s.fill)),
           'line-width': 4,
+        },
+      })
+      // Approximate historical extents: thin and dashed, never solid, so they
+      // cannot be mistaken for TomTom road geometry.
+      map.addLayer({
+        id: 'ct-results-approx',
+        type: 'line',
+        source: SRC_RESULTS,
+        filter: [
+          'all',
+          ['==', ['geometry-type'], 'LineString'],
+          ['==', ['get', 'approximate'], true],
+        ],
+        layout: { 'line-cap': 'butt' },
+        paint: {
+          'line-color': match((s) => (s.hollow ? s.stroke : s.fill)),
+          'line-width': 2,
+          'line-opacity': 0.75,
+          'line-dasharray': [2, 2],
         },
       })
       map.addLayer({
@@ -345,7 +411,12 @@ export function TrafficMap({
       features: features.map((f) => ({
         type: 'Feature',
         id: f.id,
-        properties: { id: f.id, category: f.category },
+        properties: {
+          id: f.id,
+          category: f.category,
+          approximate: f.approximate === true,
+          target: f.targetId ?? '',
+        },
         geometry: f.geometry,
       })),
     })
@@ -383,11 +454,67 @@ export function TrafficMap({
     )
   }, [fitKey, status, selected, radiusMeters])
 
+  // ---- external selection (table row / chart bar -> map) -------------------
+  useEffect(() => {
+    if (status !== 'ready' || !activeFeatureId) return
+    if (popup?.feature.id === activeFeatureId) return
+    const feature = features.find((f) => f.id === activeFeatureId)
+    if (feature) openPopupRef.current?.(feature)
+  }, [activeFeatureId, features, status, popup])
+
+  // ---- fit to all features (queries without a search circle) ---------------
+  const lastFeatureFit = useRef<string | null>(null)
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || status !== 'ready' || !fitFeaturesKey) return
+    if (lastFeatureFit.current === fitFeaturesKey) return
+    const bounds = featureBounds(features)
+    if (!bounds) return
+    lastFeatureFit.current = fitFeaturesKey
+    map.fitBounds(bounds, { padding: 48, maxZoom: 15, duration: 600 })
+  }, [fitFeaturesKey, features, status])
+
+  // ---- centre on a focus point (no radius) ----------------------------------
+  const focusKey = focusPoint
+    ? `${focusPoint.latitude},${focusPoint.longitude}`
+    : null
+  const lastFocus = useRef<string | null>(null)
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || status !== 'ready' || !focusPoint || !focusKey) return
+    if (lastFocus.current === focusKey) return
+    lastFocus.current = focusKey
+    map.easeTo({
+      center: [focusPoint.longitude, focusPoint.latitude],
+      zoom: 14,
+      duration: 600,
+    })
+  }, [focusKey, focusPoint, status])
+
   const retry = () => {
     const map = mapRef.current
     if (!map) return
     setStatus('loading')
     map.setStyle(MAP_STYLES[resolvedTheme])
+  }
+
+  if (status === 'unsupported') {
+    // Compact notice instead of an empty full-height map box.
+    return (
+      <div
+        role='status'
+        className='flex items-start gap-3 rounded-lg border bg-muted/40 px-4 py-3 text-sm'
+      >
+        <MapPinOff className='mt-0.5 size-4 shrink-0 text-muted-foreground' />
+        <div>
+          <p className='font-medium'>Interactive map unavailable</p>
+          <p className='text-muted-foreground'>
+            This browser does not provide WebGL. Enter coordinates in the form;
+            every result is also listed in the tables below.
+          </p>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -420,18 +547,6 @@ export function TrafficMap({
           </div>
         </MapOverlay>
       )}
-      {status === 'unsupported' && (
-        <MapOverlay>
-          <div className='flex max-w-xs flex-col items-center gap-2 text-center'>
-            <MapPinOff className='size-5' />
-            <span>
-              The interactive map needs WebGL, which this browser does not
-              provide. Use the coordinate fields and the tables instead.
-            </span>
-          </div>
-        </MapOverlay>
-      )}
-
       {status === 'ready' && (onSelectLocation || overlayNote) && (
         <div className='pointer-events-none absolute start-2 top-2 z-[1] flex max-w-[calc(100%-4rem)] flex-col gap-1'>
           {onSelectLocation && (

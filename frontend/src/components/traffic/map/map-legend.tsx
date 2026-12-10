@@ -57,12 +57,28 @@ function SearchAreaItems() {
   )
 }
 
-export type LegendMode = 'nearby' | 'weather' | 'area'
+export type LegendMode =
+  | 'nearby'
+  | 'weather'
+  | 'area'
+  | 'segment'
+  | 'busy'
+  | 'changes'
 
-export function MapLegend({ mode }: { mode: LegendMode }) {
+export function MapLegend({
+  mode,
+  probes = false,
+  extents = false,
+}: {
+  mode: LegendMode
+  /** Include the dashed approximate-segment item. */
+  extents?: boolean
+  /** Include the observation-point item (when that layer is switched on). */
+  probes?: boolean
+}) {
   return (
     <ul
-      className='flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground'
+      className='flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground lg:justify-end'
       aria-label='Map legend'
     >
       {mode === 'nearby' &&
@@ -76,7 +92,45 @@ export function MapLegend({ mode }: { mode: LegendMode }) {
       {mode === 'nearby' && (
         <Item category='unknown' label='TomTom speed unknown' />
       )}
-      <SearchAreaItems />
+      {(mode === 'nearby' || mode === 'weather') && (
+        <li className='flex items-center gap-1.5'>
+          <span
+            aria-hidden
+            className={
+              mode === 'weather'
+                ? 'inline-block h-1 w-4 rounded-full bg-muted-foreground'
+                : 'inline-block h-1 w-4 rounded-full bg-[var(--viz-series)]'
+            }
+          />
+          {mode === 'weather'
+            ? 'TomTom road line (coloured by slowdown)'
+            : 'TomTom road line'}
+        </li>
+      )}
+      {mode === 'busy' && <Item category='busy' label='Ranked segment' />}
+      {mode === 'changes' && (
+        <>
+          <Item category='increase' label='Volume increased' />
+          <Item category='decrease' label='Volume decreased' />
+        </>
+      )}
+      {probes && <Item category='probe' label='Observation point' />}
+      {extents && (
+        <li className='flex items-center gap-1.5'>
+          <span
+            aria-hidden
+            className='inline-block w-4 border-t-2 border-dashed border-muted-foreground'
+          />
+          Approximate historical segment (start–end)
+        </li>
+      )}
+      {mode === 'segment' && (
+        <Item category='segment' label='Segment midpoint' />
+      )}
+      {(mode === 'nearby' ||
+        mode === 'weather' ||
+        mode === 'area' ||
+        mode === 'busy') && <SearchAreaItems />}
     </ul>
   )
 }
@@ -85,9 +139,9 @@ export function SlowdownClassNote() {
   return (
     <p className='text-xs text-muted-foreground'>
       Colours use our own classification of slowdown = (1 − recorded ÷ free-flow
-      speed) × 100. Below 10% is free flow, 10–30% slow, 30% or more heavy;
-      negative values (faster than free-flow) count as free flow. A missing
-      speed is shown as unknown, never as zero.
+      speed) × 100: below 10% is free flow, 10% to under 30% is slow, and 30% or
+      more is heavy; negative values (faster than free-flow) count as free flow.
+      A missing speed is shown as unknown, never as zero.
     </p>
   )
 }

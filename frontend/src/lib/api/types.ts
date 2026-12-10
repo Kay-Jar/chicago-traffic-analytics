@@ -9,6 +9,25 @@ export type GeoPoint = { type: 'Point'; coordinates: [number, number] }
 
 export type Period = { start: EJsonDate; endExclusive: EJsonDate }
 
+/**
+ * Historical segment geometry stored with every count record: the midpoint
+ * (`coordinates`) and the reported start/end points. Optional because older
+ * API versions omit some or all of them. Start/end are separate points, not
+ * a road path: joining them gives only an approximate straight segment.
+ */
+export type HistoricalGeometry = {
+  coordinates?: GeoPoint | null
+  startCoordinates?: GeoPoint | null
+  endCoordinates?: GeoPoint | null
+}
+
+/** Oldest/newest observation time behind a set of results (proposed API field). */
+export type ObservationRange = {
+  oldest: EJsonDate
+  newest: EJsonDate
+  count: number
+} | null
+
 /** Approximate association between a live TomTom observation and a segment. */
 export type SegmentAssociation = {
   segmentID: number
@@ -30,17 +49,18 @@ type SegmentIdentity = {
 }
 
 // Q1 — /api/traffic-nearby
-export type NearbySegment = SegmentIdentity & {
-  coordinates: GeoPoint | null
-  vehicleCount: EJsonNumber
-  historicalTimestamp: EJsonDate
-  currentSpeedMph: EJsonNumber
-  freeFlowSpeedMph: EJsonNumber
-  trafficTimestamp: EJsonDate
-  trafficObservationID: unknown
-  association: SegmentAssociation | null
-  matchMethod: string | null
-}
+export type NearbySegment = SegmentIdentity &
+  HistoricalGeometry & {
+    coordinates: GeoPoint | null
+    vehicleCount: EJsonNumber
+    historicalTimestamp: EJsonDate
+    currentSpeedMph: EJsonNumber
+    freeFlowSpeedMph: EJsonNumber
+    trafficTimestamp: EJsonDate
+    trafficObservationID: unknown
+    association: SegmentAssociation | null
+    matchMethod: string | null
+  }
 
 export type NearbyResponse = {
   trafficObservations?: TrafficObservation[]
@@ -53,6 +73,10 @@ export type NearbyResponse = {
   trafficObservationsConsidered: number
   unresolvedTrafficObservations: number
   segmentsWithTrafficAssociation: number
+  /** Proposed: time range of observations associated with `results`. */
+  primaryObservationRange?: ObservationRange
+  /** Proposed: time range of `trafficObservations`. */
+  standaloneObservationRange?: ObservationRange
   results: NearbySegment[]
 }
 
@@ -69,8 +93,18 @@ export type MonthlyTrend = {
   lastRecordDate: EJsonDate
 }
 
+/** Proposed Q2 field: the segment's identity and stored geometry. */
+export type HistoricalSegmentInfo = HistoricalGeometry & {
+  segmentID: number
+  roadname?: string | null
+  direction?: string | null
+  fromSegment?: string | null
+  toSegment?: string | null
+}
+
 export type HistoricalTrendsResponse = {
   segmentID: number
+  segment?: HistoricalSegmentInfo | null
   period: Period
   metric: string
   monthlyTrends: MonthlyTrend[]
@@ -79,20 +113,25 @@ export type HistoricalTrendsResponse = {
 }
 
 // Q3 — /api/traffic-busy-segments
-export type BusySegment = {
+export type BusySegment = HistoricalGeometry & {
   segmentID: number
   roadname: string | null
   averageVolume: EJsonNumber
+  /** Proposed additive fields. */
+  direction?: string | null
+  fromSegment?: string | null
+  toSegment?: string | null
 }
 
 // Q4 — /api/traffic/volume-changes
-export type VolumeChange = SegmentIdentity & {
-  average1: EJsonNumber
-  average2: EJsonNumber
-  records1: EJsonNumber
-  records2: EJsonNumber
-  percentageChange: EJsonNumber
-}
+export type VolumeChange = SegmentIdentity &
+  HistoricalGeometry & {
+    average1: EJsonNumber
+    average2: EJsonNumber
+    records1: EJsonNumber
+    records2: EJsonNumber
+    percentageChange: EJsonNumber
+  }
 
 export type VolumeChangesResponse = {
   period1: Period
@@ -111,8 +150,19 @@ export type DirectionalAverage = {
   recordCount: EJsonNumber
 }
 
+/** Proposed Q5 field: per-segment averages behind the direction means. */
+export type DirectionalSegmentAverage = HistoricalGeometry & {
+  segmentID: number
+  direction: string
+  averageVolume: EJsonNumber
+  recordCount: EJsonNumber
+  fromSegment?: string | null
+  toSegment?: string | null
+}
+
 export type DirectionalComparisonResponse = {
   roadname: string
+  segmentAverages?: DirectionalSegmentAverage[]
   period: Period
   metric: string
   directionalAverages: DirectionalAverage[]
@@ -146,19 +196,20 @@ export type WeatherObservation = {
   relHumidity: NwsQuantity
 }
 
-export type WeatherConditionSegment = SegmentIdentity & {
-  coordinates: GeoPoint | null
-  vehicleCount: EJsonNumber
-  historicalTimestamp: EJsonDate
-  trafficObservationID: unknown
-  trafficTimestamp: EJsonDate
-  currentSpeedMph: EJsonNumber
-  freeFlowSpeedMph: EJsonNumber
-  slowdownPercent: EJsonNumber
-  association: SegmentAssociation | null
-  matchMethod: string | null
-  weather: WeatherObservation | null
-}
+export type WeatherConditionSegment = SegmentIdentity &
+  HistoricalGeometry & {
+    coordinates: GeoPoint | null
+    vehicleCount: EJsonNumber
+    historicalTimestamp: EJsonDate
+    trafficObservationID: unknown
+    trafficTimestamp: EJsonDate
+    currentSpeedMph: EJsonNumber
+    freeFlowSpeedMph: EJsonNumber
+    slowdownPercent: EJsonNumber
+    association: SegmentAssociation | null
+    matchMethod: string | null
+    weather: WeatherObservation | null
+  }
 
 export type WeatherConditionsResponse = {
   trafficObservations?: TrafficObservation[]
@@ -171,6 +222,10 @@ export type WeatherConditionsResponse = {
   trafficObservationsConsidered: number
   unresolvedTrafficObservations: number
   totalComparableSegments: number
+  /** Proposed: time range of observations behind the returned `results`. */
+  primaryObservationRange?: ObservationRange
+  /** Proposed: time range of `trafficObservations`. */
+  standaloneObservationRange?: ObservationRange
   results: WeatherConditionSegment[]
   disclaimer?: string
 }

@@ -7,6 +7,7 @@ import {
   MapPin,
   Trophy,
 } from 'lucide-react'
+import { queryLabel } from '@/lib/query-names'
 import { type SidebarData } from '../types'
 
 export const sidebarData: SidebarData = {
@@ -16,19 +17,23 @@ export const sidebarData: SidebarData = {
       items: [{ title: 'Overview', url: '/', icon: LayoutDashboard }],
     },
     {
-      title: 'Live + historical',
+      title: 'Recorded + historical',
       items: [
-        { title: 'Nearby traffic', url: '/nearby', icon: MapPin },
-        { title: 'Weather & slowdowns', url: '/weather', icon: CloudSun },
+        { title: queryLabel('q1'), url: '/nearby', icon: MapPin },
+        { title: queryLabel('q6'), url: '/weather', icon: CloudSun },
       ],
     },
     {
       title: 'Historical',
       items: [
-        { title: 'Segment trends', url: '/trends', icon: LineChart },
-        { title: 'Busiest segments', url: '/busy-segments', icon: Trophy },
-        { title: 'Volume changes', url: '/volume-changes', icon: ArrowUpDown },
-        { title: 'Directional comparison', url: '/directional', icon: Compass },
+        { title: queryLabel('q2'), url: '/trends', icon: LineChart },
+        { title: queryLabel('q3'), url: '/busy-segments', icon: Trophy },
+        { title: queryLabel('q4'), url: '/volume-changes', icon: ArrowUpDown },
+        {
+          title: queryLabel('q5'),
+          url: '/directional',
+          icon: Compass,
+        },
       ],
     },
   ],

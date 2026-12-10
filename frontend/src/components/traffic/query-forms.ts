@@ -1,8 +1,8 @@
 /**
  * Shared, controlled forms for the three location-based queries (Q1, Q3, Q6).
  * Used by their own pages and by the map workspace on the overview page, so
- * validation and units stay identical. Q1/Q3 take a radius in MILES; Q6 takes
- * a radius in METERS, matching the backend contracts.
+ * validation and units stay identical. Every form takes its radius in MILES;
+ * Q6's backend contract uses meters, so it is converted at submission.
  */
 import {
   type BusySegmentsParams,
@@ -17,6 +17,7 @@ import {
   parseNumber,
   validateChicagoPoint,
   validateDateRange,
+  integerError,
 } from './utils'
 
 export type LocationValues = { latitude: string; longitude: string }
@@ -26,9 +27,46 @@ export type BusyFormValues = NearbyFormValues & {
   startDate: string
   endDate: string
 }
+/** Q6 radius is entered in miles and sent to the API as radiusMeters. */
 export type WeatherFormValues = LocationValues & {
-  radiusMeters: string
+  radiusMiles: string
   limit: string
+  /**
+   * The meters the form was opened with (URL or default) and their miles
+   * text. While the text is unchanged, those exact meters are submitted, so
+   * radiusMeters=5000 round-trips as 5000 rather than 3.11 mi -> 5005 m.
+   */
+  exactMeters?: { miles: string; meters: number }
+}
+
+/** Q6 API bounds for radiusMeters. */
+const WEATHER_MIN_METERS = 1
+const WEATHER_MAX_METERS = 50000
+export const WEATHER_MAX_MILES =
+  Math.floor((WEATHER_MAX_METERS / METERS_PER_MILE) * 100) / 100
+
+/** Meters (API) -> miles string for the form, 2 decimals, no trailing zeros. */
+export function metersToMilesInput(meters: number): string {
+  return String(Number((meters / METERS_PER_MILE).toFixed(2)))
+}
+
+/** Meters the form will submit: the exact original value if untouched. */
+export function weatherFormMeters(
+  v: Pick<WeatherFormValues, 'radiusMiles' | 'exactMeters'>
+): number | null {
+  if (v.exactMeters && v.radiusMiles.trim() === v.exactMeters.miles)
+    return v.exactMeters.meters
+  return weatherRadiusMeters(v.radiusMiles)
+}
+
+/** Form miles -> whole meters for the Q6 API, or null when out of range. */
+export function weatherRadiusMeters(milesInput: string): number | null {
+  const miles = parseNumber(milesInput)
+  if (miles === null || miles <= 0) return null
+  const meters = Math.round(miles * METERS_PER_MILE)
+  return meters >= WEATHER_MIN_METERS && meters <= WEATHER_MAX_METERS
+    ? meters
+    : null
 }
 
 type Validation<V, P> = {
@@ -68,21 +106,25 @@ export function initialWeatherForm(
   s: Partial<WeatherParams> = {}
 ): WeatherFormValues {
   const d = DEFAULTS.weather
+  const meters = s.radiusMeters ?? d.radiusMeters
   return {
     latitude: str(s.latitude, d.latitude),
     longitude: str(s.longitude, d.longitude),
-    radiusMeters: str(s.radiusMeters, d.radiusMeters),
+    radiusMiles: metersToMilesInput(meters),
     limit: str(s.limit, d.limit),
+    exactMeters: { miles: metersToMilesInput(meters), meters },
   }
 }
 
 // ---- validation -------------------------------------------------------------
 
-function radiusMilesError(value: string) {
+function radiusMilesError(value: string, maxMiles = 50) {
+  if (!value.trim()) return 'Radius is required.'
   const r = parseNumber(value)
-  return r === null || r <= 0 || r > 50
-    ? 'Radius must be greater than 0 and at most 50 miles.'
-    : undefined
+  if (r === null) return 'Radius must be a number of miles.'
+  if (r <= 0 || r > maxMiles)
+    return `Radius must be greater than 0 and at most ${maxMiles} miles.`
+  return undefined
 }
 
 export function validateNearbyForm(
@@ -129,27 +171,25 @@ export function validateBusyForm(
 export function validateWeatherForm(
   v: WeatherFormValues
 ): Validation<WeatherFormValues, WeatherParams> {
-  const radius = parseNumber(v.radiusMeters)
-  const limit = Number(v.limit)
+  const radiusMeters = weatherFormMeters(v)
   const errors: FieldErrors<keyof WeatherFormValues & string> = {
     ...validateChicagoPoint(v.latitude, v.longitude, false),
-    radiusMeters:
-      radius === null || radius < 1 || radius > 50000
-        ? 'Radius must be between 1 and 50,000 meters.'
-        : undefined,
-    limit:
-      !Number.isInteger(limit) || limit < 1 || limit > 100
-        ? 'Enter a whole number from 1 to 100.'
-        : undefined,
+    radiusMiles:
+      radiusMilesError(v.radiusMiles, WEATHER_MAX_MILES) ??
+      (radiusMeters === null
+        ? `Radius must convert to 1–50,000 m (at most ${WEATHER_MAX_MILES} miles).`
+        : undefined),
+    limit: integerError('Max ranked segments', v.limit, 1, 100),
   }
-  if (hasErrors(errors)) return { errors, params: null }
+  if (hasErrors(errors) || radiusMeters === null)
+    return { errors, params: null }
   return {
     errors,
     params: {
       latitude: Number(v.latitude),
       longitude: Number(v.longitude),
-      radiusMeters: radius!,
-      limit,
+      radiusMeters,
+      limit: Number(v.limit),
     },
   }
 }
@@ -168,9 +208,4 @@ export function formLocation(v: LocationValues) {
 export function milesToMeters(value: string): number | null {
   const r = parseNumber(value)
   return r !== null && r > 0 && r <= 50 ? r * METERS_PER_MILE : null
-}
-
-export function metersValue(value: string): number | null {
-  const r = parseNumber(value)
-  return r !== null && r >= 1 && r <= 50000 ? r : null
 }

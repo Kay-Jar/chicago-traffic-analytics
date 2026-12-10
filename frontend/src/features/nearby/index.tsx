@@ -12,12 +12,15 @@ import {
   formatInteger,
   formatMph,
   formatVolume,
+  formatRelative,
   minutesAgo,
 } from '@/lib/format'
+import { QUERY_NAMES } from '@/lib/query-names'
 import { useTrafficCollection } from '@/hooks/use-traffic-collection'
 import { DataTableColumnHeader } from '@/components/data-table'
 import {
   AssociationCell,
+  LocateCell,
   Disclaimer,
   SectionCard,
   SegmentActions,
@@ -27,15 +30,31 @@ import {
   Val,
 } from '@/components/traffic/cells'
 import { TrafficTable } from '@/components/traffic/data-table'
-import { QueryForm } from '@/components/traffic/form-fields'
+import { QueryForm, StaleResultsNotice } from '@/components/traffic/form-fields'
+import { ObservationAge, SamplingStatus } from '@/components/traffic/freshness'
 import {
   LIVE_LABELS,
   classifyLive,
   nearbyFeatures,
+  latestObservations,
+  type MapResultFeature,
+  hasSegmentExtents,
+  probeFeatures,
+  withSegmentExtents,
 } from '@/components/traffic/map/map-data'
 import { CoverageNote } from '@/components/traffic/map/map-legend'
 import { SegmentPopup } from '@/components/traffic/map/map-popups'
+import {
+  MapSelectionContext,
+  activeRowFor,
+  useMapSelection,
+  useSelectionState,
+} from '@/components/traffic/map/map-selection'
 import { ObservationList } from '@/components/traffic/map/observation-list'
+import {
+  ObservationPointsToggle,
+  SegmentExtentsToggle,
+} from '@/components/traffic/map/observation-points-toggle'
 import { QueryMapCard } from '@/components/traffic/map/query-map-card'
 import { TrafficMap } from '@/components/traffic/map/traffic-map'
 import { PageShell } from '@/components/traffic/page-shell'
@@ -61,6 +80,7 @@ export function NearbyTraffic() {
     initialNearbyForm(search)
   )
   const [errors, setErrors] = useState<FieldErrors<keyof NearbyFormValues>>({})
+  const [failed, setFailed] = useState(false)
 
   const params: NearbyParams | null =
     search.latitude !== undefined &&
@@ -78,9 +98,14 @@ export function NearbyTraffic() {
     enabled: params !== null,
   })
 
+  const data = params ? query.data : undefined
+  const baseFeatures = useMemo(() => (data ? nearbyFeatures(data) : []), [data])
+  const selection = useSelectionState(baseFeatures)
+
   const submit = () => {
     const result = validateNearbyForm(form)
     setErrors(result.errors)
+    setFailed(!result.params)
     if (result.params) {
       const submitted = result.params
       void collection.run(submitted, () => navigate({ search: submitted }))
@@ -89,47 +114,49 @@ export function NearbyTraffic() {
 
   return (
     <PageShell
-      eyebrow='Q1 · Recorded + historical'
-      title='Nearby traffic conditions'
-      description='Every historical count segment within a radius, with its latest reported average daily volume and — where a TomTom observation could be associated — the latest recorded speed.'
-      >
-      <NearbyMap
-        form={form}
-        onSelectLocation={(loc) =>
-          setForm((f) => ({
-            ...f,
-            latitude: String(loc.latitude),
-            longitude: String(loc.longitude),
-          }))
-        }
-        data={params ? query.data : undefined}
-        fitKey={params ? JSON.stringify(params) : null}
-      />
-
-      <QueryForm onSubmit={submit} busy={query.isFetching || collection.busy}>
-        <NearbyFields
-          idPrefix='nearby'
-          values={form}
-          errors={errors}
-          onChange={setForm}
+      eyebrow={`${QUERY_NAMES.q1.id} · Recorded + historical`}
+      title={QUERY_NAMES.q1.name}
+      description='Every historical count segment within a radius, with its latest reported average daily volume and — where a stored TomTom observation could be associated — its recorded speed.'
+    >
+      <MapSelectionContext.Provider value={selection}>
+        <NearbyMap
+          form={form}
+          onSelectLocation={(loc) =>
+            setForm((f) => ({
+              ...f,
+              latitude: String(loc.latitude),
+              longitude: String(loc.longitude),
+            }))
+          }
+          data={data}
+          baseFeatures={baseFeatures}
+          fitKey={params ? JSON.stringify(params) : null}
         />
-      </QueryForm>
 
-      {collection.message && (
-        <p role='status' className='text-sm'>
-          {collection.message}
-        </p>
-      )}
-      <ObservationList data={params ? query.data : undefined} />
-      <QueryStatus
-        query={query}
-        idle={params === null}
-        idleMessage='Click the map or enter coordinates, then run the query.'
-        isEmpty={(data) => data.results.length === 0}
-        emptyMessage='No historical count segments were found within this radius. Try a larger radius or a different location.'
-      >
-        {(data) => <NearbyResults data={data} />}
-      </QueryStatus>
+        <QueryForm onSubmit={submit} busy={query.isFetching || collection.busy}>
+          <NearbyFields
+            idPrefix='nearby'
+            values={form}
+            errors={errors}
+            onChange={setForm}
+          />
+        </QueryForm>
+
+        <SamplingStatus message={collection.message} busy={collection.busy} />
+        <StaleResultsNotice show={failed && params !== null} />
+
+        <QueryStatus
+          query={query}
+          idle={params === null}
+          idleMessage='Click the map or enter coordinates, then run the query.'
+          isEmpty={(data) => data.results.length === 0}
+          emptyMessage='No historical count segments were found within this radius. Try a larger radius or a different location. Any standalone TomTom observations are listed below.'
+        >
+          {(data) => <NearbyResults data={data} />}
+        </QueryStatus>
+      </MapSelectionContext.Provider>
+
+      <ObservationList data={data} />
     </PageShell>
   )
 }
@@ -139,25 +166,61 @@ function NearbyMap({
   form,
   onSelectLocation,
   data,
+  baseFeatures,
   fitKey,
-  aside,
 }: {
   form: NearbyFormValues
   onSelectLocation: (loc: { latitude: number; longitude: number }) => void
   data: NearbyResponse | undefined
+  baseFeatures: MapResultFeature[]
   fitKey: string | null
-  aside?: React.ReactNode
 }) {
+  const selection = useMapSelection()
+  const [showProbes, setShowProbes] = useState(false)
+  const [showExtents, setShowExtents] = useState(true)
   const selected = useMemo(() => formLocation(form), [form])
-  const features = useMemo(() => (data ? nearbyFeatures(data) : []), [data])
+  const probes = useMemo(
+    () => (data ? probeFeatures(data.trafficObservations, data.asOf) : []),
+    [data]
+  )
+  const extentsAvailable = useMemo(
+    () => hasSegmentExtents(baseFeatures),
+    [baseFeatures]
+  )
+  const features = useMemo(() => {
+    const withExtents =
+      showExtents && extentsAvailable
+        ? withSegmentExtents(baseFeatures)
+        : baseFeatures
+    return showProbes ? [...withExtents, ...probes] : withExtents
+  }, [showExtents, extentsAvailable, baseFeatures, showProbes, probes])
   const missing = data
     ? data.results.length -
-      features.filter((feature) => feature.ref.kind === 'nearby').length
+      baseFeatures.filter((feature) => feature.ref.kind === 'nearby').length
     : 0
   return (
     <QueryMapCard
       legend='nearby'
-      aside={aside}
+      probes={showProbes && probes.length > 0}
+      extents={showExtents && extentsAvailable}
+      toolbar={
+        <div className='flex flex-col gap-2'>
+          <ObservationPointsToggle
+            id='nearby-probes'
+            checked={showProbes}
+            onCheckedChange={setShowProbes}
+            count={probes.length}
+          />
+          {data && (
+            <SegmentExtentsToggle
+              id='nearby-extents'
+              checked={showExtents}
+              onCheckedChange={setShowExtents}
+              available={extentsAvailable}
+            />
+          )}
+        </div>
+      }
       footer={
         <>
           <CoverageNote />
@@ -178,12 +241,15 @@ function NearbyMap({
         features={features}
         renderPopup={(f) => <SegmentPopup feature={f} />}
         fitKey={fitKey}
+        activeFeatureId={selection?.activeId}
+        onFeatureSelect={selection?.select}
       />
     </QueryMapCard>
   )
 }
 
 export function NearbyResults({ data }: { data: NearbyResponse }) {
+  const selection = useMapSelection()
   const withLive = data.results.filter(
     (r) => toNumber(r.currentSpeedMph) !== null
   ).length
@@ -207,11 +273,28 @@ export function NearbyResults({ data }: { data: NearbyResponse }) {
           hint={`${formatInteger(data.unresolvedTrafficObservations)} could not be matched to a segment`}
         />
         <StatTile
-          label='As of'
+          label='Query run'
           value={formatDateTime(data.asOf)}
-          hint="Latest stored speeds; check observation timestamps"
+          hint='When the API answered, not when traffic was observed'
         />
       </div>
+
+      <ObservationAge
+        primary={{
+          range: data.primaryObservationRange,
+          timestamps: data.results
+            .filter((r) => r.association)
+            .map((r) => r.trafficTimestamp),
+        }}
+        standalone={{
+          range: data.standaloneObservationRange,
+          timestamps: latestObservations(
+            data.trafficObservations,
+            data.asOf
+          ).map((o) => o.query_timestamp),
+        }}
+        noneMessage='None of these segments has an associated recorded speed, so no observation times apply. Standalone observations, listed separately, show their own times.'
+      />
 
       <Disclaimer>
         Historical volume is the source&apos;s reported average vehicles/day for
@@ -229,6 +312,7 @@ export function NearbyResults({ data }: { data: NearbyResponse }) {
           columns={columns}
           caption='Nearby traffic segments'
           getRowId={(r) => String(r.segmentID)}
+          activeRowId={activeRowFor(selection, 'nearby')}
         />
       </SectionCard>
     </>
@@ -320,7 +404,9 @@ const columns: ColumnDef<NearbySegment, unknown>[] = [
             format={formatDateTime}
           />
           {age !== null && (
-            <span className='text-muted-foreground'>{age} min ago</span>
+            <span className='text-muted-foreground'>
+              {formatRelative(row.original.trafficTimestamp)}
+            </span>
           )}
         </div>
       )
@@ -340,10 +426,18 @@ const columns: ColumnDef<NearbySegment, unknown>[] = [
     id: 'actions',
     header: () => <span className='sr-only'>Actions</span>,
     cell: ({ row }) => (
-      <SegmentActions
-        segmentID={row.original.segmentID}
-        roadname={row.original.roadname}
-      />
+      <div className='flex gap-1'>
+        <LocateCell
+          featureId={`nearby-${row.original.segmentID}`}
+          label={`segment ${row.original.segmentID}`}
+        />
+        <SegmentActions
+          segmentID={row.original.segmentID}
+          roadname={row.original.roadname}
+          direction={row.original.direction}
+          coordinates={row.original.coordinates}
+        />
+      </div>
     ),
   },
 ]

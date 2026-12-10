@@ -92,6 +92,7 @@
    --viz-band: min–max range band behind the Q2 average line. */
 :root {
   --viz-series: #257de0;
+  --viz-series-2: #f47230;
   --viz-increase: #ec4647;
   --viz-decrease: #257de0;
   --viz-band: #b6d5f8;
@@ -100,6 +101,7 @@
 }
 .dark {
   --viz-series: #338ced;
+  --viz-series-2: #e76624;
   --viz-increase: #eb6263;
   --viz-decrease: #338ced;
   --viz-band: #1757ac;

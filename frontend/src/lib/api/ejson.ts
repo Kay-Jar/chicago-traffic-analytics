@@ -47,3 +47,17 @@ export function toNumber(value: unknown): number | null {
   }
   return null
 }
+
+/** GeoJSON Point -> { latitude, longitude }, or null when absent/malformed. */
+export function pointFromGeoJson(
+  value: unknown
+): { latitude: number; longitude: number } | null {
+  if (!value || typeof value !== 'object') return null
+  const g = value as { type?: unknown; coordinates?: unknown }
+  if (g.type !== 'Point' || !Array.isArray(g.coordinates)) return null
+  const longitude = toNumber(g.coordinates[0])
+  const latitude = toNumber(g.coordinates[1])
+  if (latitude === null || longitude === null) return null
+  if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null
+  return { latitude, longitude }
+}
